@@ -1,0 +1,54 @@
+// Integration test: two real accounts, two kingdoms, ownership, conquest validation, chat. Run with server on TEST_URL.
+const WebSocket=require('ws'),path=require('path'),os=require('os'),fs=require('fs'),{spawn}=require('child_process');
+// Self-contained: starts its own server on port 3917 with a temporary database and fast build times (works on Windows too).
+const base=process.env.TEST_URL||'http://localhost:3917';let fails=0,child=null;
+const tmp=path.join(os.tmpdir(),'dominion-test-'+Date.now()+'.db');
+const startServer=()=>process.env.TEST_URL?Promise.resolve():new Promise(res=>{child=spawn(process.execPath,[path.join(__dirname,'..','server','index.js')],{env:{...process.env,PORT:'3917',DB_FILE:tmp,DOMINION_SPEED:'20'},stdio:['ignore','pipe','inherit']});
+  child.stdout.on('data',d=>/DOMINION http/.test(d)&&res());});
+const done=c=>{if(child)child.kill();for(const f of [tmp,tmp+'-wal',tmp+'-shm'])try{fs.unlinkSync(f)}catch{}process.exit(c);};
+const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fails++;};
+async function reg(u){const r=await fetch(base+'/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:'password123'})});
+  return{status:r.status,cookie:(r.headers.get('set-cookie')||'').split(';')[0]};}
+const client=(cookie)=>new Promise(res=>{const ws=new WebSocket(base.replace('http','ws'),{headers:{cookie}});ws.msgs=[];ws.on('message',d=>ws.msgs.push(JSON.parse(d)));ws.on('open',()=>res(ws));});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));const last=(ws,t)=>[...ws.msgs].reverse().find(m=>m.type===t);
+(async()=>{await startServer();const s=Date.now()%1e6,a=await reg('alice'+s),b=await reg('bob'+s);ok(a.status===200&&b.status===200,'register two accounts');
+  ok((await fetch(base+'/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'x',password:'short'})})).status===400,'rejects invalid registration');
+  ok((await fetch(base+'/api/world')).status===401,'world requires auth');
+  const w=await (await fetch(base+'/api/world',{headers:{cookie:a.cookie}})).json();const land=w.cells.filter(c=>c.t!=='ocean'&&!['mountain','snow','lake'].includes(c.t));
+  const A=await client(a.cookie),B=await client(b.cookie);await wait(300);ok(last(A,'state')&&last(A,'state').state===null,'new player has no kingdom');
+  const kd=(n,t,id)=>({type:'create_kingdom',name:n,tag:t,color1:'#aa0000',color2:'#ffcc00',pattern:'cross',emblem:'crown',territory:id});
+  A.send(JSON.stringify(kd('Alia'+s,'ALI',land[0].id)));await wait(300);ok(last(A,'state').state?.kingdom?.name==='Alia'+s,'kingdom A created');
+  B.send(JSON.stringify(kd('Bobia'+s,'BOB',land[0].id)));await wait(300);ok(last(B,'error')?.error.includes('sahipli'),'B cannot take A\'s capital');
+  const far=land.find(c=>Math.hypot(c.x-land[0].x,c.y-land[0].y)>600);B.send(JSON.stringify(kd('Bobia'+s,'BOB',far.id)));await wait(300);
+  ok(last(B,'state').state?.kingdom?.name==='Bobia'+s,'kingdom B created');
+  const st=()=>last(A,'state').state;A.send(JSON.stringify({type:'conquer',territory:far.id}));await wait(200);ok(!!last(A,'error'),'cannot conquer owned/non-adjacent territory');
+  const nb=w.cells[land[0].id].nb.find(n=>w.cells[n].t!=='ocean'&&w.cells[n].t!=='lake');A.send(JSON.stringify({type:'conquer',territory:nb}));await wait(300);
+  ok(st().territories.includes(nb)&&st().res.gold<1000,'conquer adjacent neutral: ownership + cost deducted');
+  ok(last(B,'ownership')?.changes[0].id===nb,'B notified of ownership change in real time');
+  A.send(JSON.stringify({type:'chat',text:'Merhaba'}));await wait(200);ok(last(B,'chat')?.msg.text==='Merhaba','chat delivered');
+  const cap=st().kingdom.capital_id;
+  A.send(JSON.stringify({type:'build',territory:far.id,building:'farm'}));await wait(200);ok(last(A,'error').error.includes('senin değil'),'cannot build on foreign territory');
+  A.send(JSON.stringify({type:'build',territory:cap,building:'barracks'}));await wait(300);
+  ok(st().buildQ.length===1&&st().res.wood<500,'build queued, cost deducted');
+  A.send(JSON.stringify({type:'build',territory:cap,building:'barracks'}));await wait(200);ok(last(A,'error').error.includes('inşa'),'duplicate build rejected');
+  A.send(JSON.stringify({type:'recruit',territory:cap,unit:'spearman',count:5}));await wait(200);ok(last(A,'error').error.includes('Gerekli'),'recruit blocked without barracks');
+  await wait(4500);A.send(JSON.stringify({type:'sync'}));await wait(300);
+  ok(st().buildings.some(b=>b.type==='barracks'&&b.level===1),'barracks completed server-side');
+  const g0=st().res.gold;A.send(JSON.stringify({type:'recruit',territory:cap,unit:'spearman',count:5}));await wait(300);ok(st().recruitQ.length===1&&st().res.gold<g0,'recruit queued, cost deducted');
+  A.send(JSON.stringify({type:'recruit',territory:cap,unit:'spearman',count:999}));await wait(200);ok(last(A,'error').error.includes('1-50'),'rejects absurd recruit count');
+  await wait(4500);A.send(JSON.stringify({type:'sync'}));await wait(300);ok(st().units.some(u=>u.unit==='spearman'&&u.count===5),'5 spearmen trained and persisted');
+  // profile / settings / recovery
+  const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  A.send(JSON.stringify({type:'update_profile',display_name:'Kral Arda',bio:'Merhaba',avatar:png}));await wait(300);ok(last(A,'saved')?.what==='profile','profile saved');
+  A.send(JSON.stringify({type:'update_profile',display_name:'x'}));await wait(200);ok(last(A,'error').error.includes('3-20'),'invalid player name rejected');
+  A.send(JSON.stringify({type:'update_profile',display_name:'Kral Arda',avatar:'data:text/html;base64,AAAA'}));await wait(200);ok(last(A,'error').error.includes('resim'),'non-image avatar rejected');
+  A.send(JSON.stringify({type:'update_kingdom',name:'Yenilia'+s,motto:'Yeni söz',color1:'#112233',image:png}));await wait(300);ok(last(A,'saved')?.what==='kingdom'&&st().kingdom.name==='Yenilia'+s,'kingdom renamed and flag colour updated');
+  A.send(JSON.stringify({type:'update_kingdom',name:'Bobia'+s}));await wait(200);ok(last(A,'error').error.includes('alınmış'),'duplicate kingdom name rejected');
+  ok(last(B,'world').kingdoms.some(k=>k.name==='Yenilia'+s),'rename broadcast to other players');
+  B.send(JSON.stringify({type:'profile',kingdom_id:st().kingdom.id}));await wait(300);const pr=last(B,'profile')?.data;ok(pr&&pr.ruler.name==='Kral Arda'&&pr.kingdom.image===png&&pr.stats.territories>=2,'other player can view public profile');
+  const gst=await fetch(base+'/api/guest',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const gck=(gst.headers.get('set-cookie')||'').split(';')[0];
+  const me=await (await fetch(base+'/api/me',{headers:{cookie:gck}})).json();ok(gst.status===200&&me.user.recovery&&!me.hasKingdom,'guest account auto-created without login');
+  const rr=await fetch(base+'/api/recover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:me.user.recovery})});ok(rr.status===200&&(rr.headers.get('set-cookie')||'').includes('sid='),'recovery code restores session');
+  ok((await fetch(base+'/api/recover',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:'WRONG-CODE-1234'})})).status===404,'wrong recovery code rejected');
+  A.close();const A2=await client(a.cookie);await wait(300);ok(last(A2,'state').state.territories.includes(nb),'persistence after reconnect');ok(last(A2,'state').state.units.length===1&&last(A2,'state').state.buildings.length===1,'buildings and units persist after reconnect');
+  console.log(fails?fails+' FAILED':'ALL PASSED');done(fails?1:0);})();
