@@ -5,7 +5,7 @@ const TBG={plains:'linear-gradient(135deg,#6d8f3d,#34522a)',forest:'linear-gradi
 const RN={gold:'Altın',food:'Yiyecek',wood:'Odun',stone:'Taş',iron:'Demir'},RES=Object.keys(RN),PATS=['solid','horizontal','vertical','diagonal','cross','chevron','quarters','saltire'],EMBS=Object.keys(MR.EMB);
 const RCOL={gold:'#e0b84a',food:'#7fb04a',wood:'#8a5a2b',stone:'#9aa0a6',iron:'#b0463a'};
 const ic=(n,c='')=>`<svg class="ic ${c}"><use href="#i-${n}"/></svg>`,fmt=n=>Math.floor(n).toLocaleString('tr-TR'),sgn=n=>(n>=0?'+':'−')+fmt(Math.abs(n));
-let world=null,cells=[],stat=null,edges=[],kingdoms={},owner={},state=null,defs=null,ws=null,selected=null,hover=null,mode='political',viewName='world',pickSel=null,authMode='login',rankRows=null;
+let world=null,cells=[],stat=null,edges=[],kingdoms={},owner={},state=null,defs=null,ws=null,selected=null,hover=null,mode='political',viewName='world',pickSel=null,authMode='login',rankRows=null,gotState=false;
 let dpr=devicePixelRatio||1,V={x:0,y:0,k:1},T={x:0,y:0,k:1},fitK=1,raf=0,borderPaths=new Map(),klabels=[],chatUnread=0;
 const api=(u,b)=>fetch(u,{method:b?'POST':'GET',headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b)}).then(async r=>({ok:r.ok,status:r.status,...await r.json().catch(()=>({}))}));
 const show=id=>['loading','create','game'].forEach(x=>$('#'+x).classList.toggle('hidden',x!==id));
