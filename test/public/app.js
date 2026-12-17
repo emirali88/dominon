@@ -36,7 +36,7 @@ async function boot(){show('loading');prog(10,'Oturum açılıyor…');
     if(!world){prog(35,'Dünya haritası yükleniyor…');const w=await api('/api/world');world=w;cells=w.cells;MR.prepare(cells);
       cells.forEach(c=>{c.land=c.t!=='ocean';c.r=Math.sqrt(MR.area(c)/Math.PI);c.path=new Path2D();c.np.forEach((q,i)=>i?c.path.lineTo(q[0],q[1]):c.path.moveTo(q[0],q[1]));c.path.closePath();c.dom=c.res?Object.entries(c.res).sort((a,b)=>b[1]-a[1])[0][0]:null;});
       await new Promise(r=>setTimeout(r,30));prog(70,'Kıtalar çiziliyor…');await new Promise(r=>setTimeout(r,30));
-      stat=MR.buildStatic((w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;},cells,world.W,world.H,1.5);edges=MR.buildEdges(cells);}
+      const mapImage=new Image();mapImage.src='/assets/world-map.png.png';await new Promise((resolve,reject)=>{mapImage.onload=resolve;mapImage.onerror=()=>reject(new Error('Ana harita görseli yüklenemedi: '+mapImage.src));});stat=document.createElement('canvas');stat.width=world.W*1.5;stat.height=world.H*1.5;const mapCtx=stat.getContext('2d');mapCtx.imageSmoothingEnabled=true;mapCtx.imageSmoothingQuality='high';mapCtx.drawImage(mapImage,0,0,stat.width,stat.height);edges=MR.buildEdges(cells);}
     prog(95,'Krallığa bağlanılıyor…');connect(r.hasKingdom);}
   catch(x){fatal('Sunucuya ulaşılamadı. PowerShell\'de "npm start" çalışıyor mu? ('+x.message+')');}}
 function connect(has){setTimeout(()=>{if(!gotState)fatal('Sunucudan krallık bilgisi gelmedi. Sunucu penceresinde hata var mı? Sayfayı Ctrl+F5 ile yenile.');},9000);ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
