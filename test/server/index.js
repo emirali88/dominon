@@ -21,7 +21,7 @@ function perHour(kid){const p={gold:0,food:0,wood:0,stone:0,iron:0};
   if(tech.has('steam'))for(const r of RES)p[r]*=1.1;
   if(tech.has('railways'))for(const r of RES)p[r]*=1.15;
   if(tech.has('electricity')){p.gold*=1.2;p.food*=1.2;}
-  const trade=db.prepare('SELECT COUNT(*) n FROM diplomacy WHERE status="trade" AND (kingdom_a=? OR kingdom_b=?) AND trade_until>?').get(kid,kid,now()).n;
+  const trade=db.prepare("SELECT COUNT(*) n FROM diplomacy WHERE status='trade' AND (kingdom_a=? OR kingdom_b=?) AND trade_until>?").get(kid,kid,now()).n;
   if(trade)p.gold*=1+Math.min(.20,trade*.05);
   const tax=db.prepare('SELECT tax_rate FROM kingdoms WHERE id=?').get(kid),population=owned(kid).reduce((sum,id)=>sum+cell(id).pop,0);
   p.gold+=30-u.gold+Math.round(population*(tax?.tax_rate??10)*0.001);p.food+=30-u.food;return p;}
@@ -85,7 +85,7 @@ function pushDiplomacy(ws){
   const others=db.prepare('SELECT * FROM kingdoms WHERE id<>? ORDER BY is_ai DESC,name').all(mine.id).map(k=>{
     const r=relationOf(mine.id,k.id);return{...pub(k),relation:r.relation,status:r.status,trade_until:r.trade_until};
   });
-  const offers=db.prepare('SELECT o.*,k.name from_name,k.tag from_tag,k.is_ai from_ai FROM diplomacy_offers o JOIN kingdoms k ON k.id=o.from_id WHERE o.to_id=? AND o.status="pending" AND o.expires_at>? ORDER BY o.created_at DESC').all(mine.id,now());
+  const offers=db.prepare("SELECT o.*,k.name from_name,k.tag from_tag,k.is_ai from_ai FROM diplomacy_offers o JOIN kingdoms k ON k.id=o.from_id WHERE o.to_id=? AND o.status='pending' AND o.expires_at>? ORDER BY o.created_at DESC").all(mine.id,now());
   send(ws,{type:'diplomacy_state',kingdoms:others,offers});
 }
 
@@ -228,7 +228,7 @@ function handle(ws,m){
     if(limited('dip'+ws.user.id,12,30000))return send(ws,{type:'error',error:'Diplomasi işlemleri için biraz bekle.'});
     const action=String(m.action||''),target=Number(m.kingdom_id);
     if(action==='accept'||action==='reject'){
-      const offer=db.prepare('SELECT * FROM diplomacy_offers WHERE id=? AND to_id=? AND status="pending" AND expires_at>?').get(Number(m.offer_id),mine.id,now());
+      const offer=db.prepare("SELECT * FROM diplomacy_offers WHERE id=? AND to_id=? AND status='pending' AND expires_at>?").get(Number(m.offer_id),mine.id,now());
       if(!offer)return send(ws,{type:'error',error:'Teklif artık geçerli değil.'});
       const accepted=action==='accept';db.prepare('UPDATE diplomacy_offers SET status=? WHERE id=?').run(accepted?'accepted':'rejected',offer.id);
       const from=db.prepare('SELECT * FROM kingdoms WHERE id=?').get(offer.from_id);
@@ -245,7 +245,7 @@ function handle(ws,m){
         addRoyalMessage(target,mine.id,'diplomacy',action==='war'?'Savaş ilanınız sarayımıza ulaştı. Ordularımız hazır.':'Barış teklifiniz kraliyet konseyinde değerlendiriliyor.');
       }else if(action==='alliance'||action==='trade'){
         if(rel.status==='war'&&action==='alliance')return send(ws,{type:'error',error:'Önce barış yapmalısınız.'});
-        const open=db.prepare('SELECT id FROM diplomacy_offers WHERE from_id=? AND to_id=? AND status="pending" AND expires_at>?').get(mine.id,target,now());
+        const open=db.prepare("SELECT id FROM diplomacy_offers WHERE from_id=? AND to_id=? AND status='pending' AND expires_at>?").get(mine.id,target,now());
         if(open)return send(ws,{type:'error',error:'Bu krallığa zaten bekleyen bir teklif gönderdin.'});
         const message=action==='alliance'?'Krallıklarımız arasında karşılıklı savunma ve dostluk anlaşması öneriyoruz.':'Krallıklarımız arasında düzenli ticaret yolları açmayı öneriyoruz.';
         const offerId=db.prepare('INSERT INTO diplomacy_offers(from_id,to_id,kind,status,message,created_at,expires_at) VALUES(?,?,?,"pending",?,?,?)').run(mine.id,target,action,message,now(),now()+86400000).lastInsertRowid;
