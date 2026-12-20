@@ -32,3 +32,12 @@ Not: Yeni dünya üretimi yalnızca YENİ veritabanlarında geçerlidir; mevcut 
 ## Durum
 Çalışan: kayıt/giriş, harita (zoom/pan/seçim), siyasi/arazi modu, krallık + bayrak editörü, sunucuda sahiplik, kaynak üretimi, komşu bölge fethi, gerçek zamanlı sohbet, yeniden bağlanma.
 Henüz YOK: ordu hareketi/komutanlar, kömür-at-lüks mal, vergi/nüfus/halk memnuniyeti, diplomasi/ittifak/ticaret/özel mesaj (sonraki), 3D savaş (4), araştırma/olaylar/sıralama (5), ses, kaynak/askeri/diplomatik harita modları, deploy rehberi, yük testi.
+
+## DOMINION — Living World update
+- Four persistent AI-controlled kingdoms with distinct rulers and personalities.
+- Royal message feed, bottom dialogue panel, diplomacy, alliance/trade proposals and war declarations.
+- Server-side border combat and territory capture.
+- Research tree from medieval engineering to industrial and modern technologies, with production effects.
+- Royal council, adjustable taxation, news archive and classic parchment/wood strategy interface.
+- Run commands from this `test/` directory: `npm install`, `npm test`, then `npm start`.
+- Node.js 22.13 or newer is required. Existing world and player data are preserved; migration 005 is applied automatically.

@@ -243,4 +243,4 @@ const calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').mat
 function fxLoop(t){requestAnimationFrame(fxLoop);if(calm||!world||$('#game').classList.contains('hidden'))return;const tw=(cv.clientWidth/2)|0,th=(cv.clientHeight/2)|0;if(fx.width!==tw||fx.height!==th){fx.width=tw;fx.height=th;}
   fg.clearRect(0,0,tw,th);for(const[sp,al,sc]of[[.012,.2,1.3],[.02,.12,.9]]){const kz=Math.max(.5,V.k/fitK)**.5,sw=512*sc*kz,sh=256*sc*kz,ox=((V.x*.18+t*sp*.5)%sw+sw)%sw,oy=((V.y*.18)%sh+sh)%sh;fg.globalAlpha=al;for(let x=ox-sw;x<tw;x+=sw)for(let y=oy-sh;y<th;y+=sh)fg.drawImage(cloud,x,y,sw,sh);}fg.globalAlpha=1;}
 requestAnimationFrame(fxLoop);
-boot();
+// Boot begins after living.js has installed its interface hooks.

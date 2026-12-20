@@ -14,7 +14,17 @@ const owned=kid=>db.prepare('SELECT id FROM territories WHERE owner_id=?').all(k
 function perHour(kid){const p={gold:0,food:0,wood:0,stone:0,iron:0};
   for(const id of owned(kid)){const c=cell(id);for(const r of RES)p[r]+=6*c.res[r]*(1+c.pop/4000);}
   const b=G.buildingProd(kid),u=G.upkeep(kid);for(const r of RES)p[r]+=b[r];
-  p.gold+=30-u.gold;p.food+=30-u.food;return p;}
+  const tech=new Set(db.prepare('SELECT technology_id FROM research WHERE kingdom_id=?').all(kid).map(r=>r.technology_id));
+  if(tech.has('agriculture'))p.food*=1.2;
+  if(tech.has('metallurgy'))p.iron*=1.2;
+  if(tech.has('commerce'))p.gold*=1.15;
+  if(tech.has('steam'))for(const r of RES)p[r]*=1.1;
+  if(tech.has('railways'))for(const r of RES)p[r]*=1.15;
+  if(tech.has('electricity')){p.gold*=1.2;p.food*=1.2;}
+  const trade=db.prepare('SELECT COUNT(*) n FROM diplomacy WHERE status="trade" AND (kingdom_a=? OR kingdom_b=?) AND trade_until>?').get(kid,kid,now()).n;
+  if(trade)p.gold*=1+Math.min(.20,trade*.05);
+  const tax=db.prepare('SELECT tax_rate FROM kingdoms WHERE id=?').get(kid),population=owned(kid).reduce((sum,id)=>sum+cell(id).pop,0);
+  p.gold+=30-u.gold+Math.round(population*(tax?.tax_rate??10)*0.001);p.food+=30-u.food;return p;}
 function income(kid){const base=Object.fromEntries(RES.map(r=>[r,0]));
   for(const id of owned(kid)){const c=cell(id);for(const r of RES)base[r]+=6*c.res[r]*(1+c.pop/4000);}base.gold+=30;base.food+=30;
   return{base,build:G.buildingProd(kid),upkeep:G.upkeep(kid)};}
@@ -23,9 +33,62 @@ function tick(kid){G.processQueues(kid);const k=db.prepare('SELECT * FROM kingdo
   for(const r of RES)u[r]=Math.max(0,Math.min(cap,k[r]+p[r]*dt));
   db.prepare('UPDATE kingdoms SET gold=?,food=?,wood=?,stone=?,iron=?,last_tick=? WHERE id=?').run(u.gold,u.food,u.wood,u.stone,u.iron,now(),kid);
   return{...k,...u,last_tick:now(),perHour:p,cap};}
-const pub=k=>({motto:k.motto,id:k.id,name:k.name,tag:k.tag,color1:k.color1,color2:k.color2,pattern:k.pattern,emblem:k.emblem,capital_id:k.capital_id});
+const pub=k=>({motto:k.motto,id:k.id,name:k.name,tag:k.tag,color1:k.color1,color2:k.color2,pattern:k.pattern,emblem:k.emblem,capital_id:k.capital_id,is_ai:!!k.is_ai,personality:k.personality||'defensive',era:k.era||1,reputation:k.reputation||50,tax_rate:k.tax_rate??10,happiness:k.happiness??75});
 const kingdoms=()=>db.prepare('SELECT * FROM kingdoms').all().map(pub);
 const ownership=()=>db.prepare('SELECT id,owner_id FROM territories WHERE owner_id IS NOT NULL').all();
+function addRoyalMessage(fromId,toId,category,message){
+  db.prepare('INSERT INTO royal_messages(from_kingdom_id,to_kingdom_id,category,text,ts) VALUES(?,?,?,?,?)').run(fromId||null,toId||null,category,String(message).slice(0,500),now());
+}
+const pairIds=(a,b)=>a<b?[a,b]:[b,a];
+function relationOf(a,b){const [x,y]=pairIds(a,b);return db.prepare('SELECT * FROM diplomacy WHERE kingdom_a=? AND kingdom_b=?').get(x,y)||{kingdom_a:x,kingdom_b:y,status:'neutral',relation:50,trade_until:0,last_contact_at:0};}
+function setRelation(a,b,status,delta=0){
+  const [x,y]=pairIds(a,b),old=relationOf(a,b),score=Math.max(0,Math.min(100,old.relation+delta));
+  db.prepare('INSERT INTO diplomacy(kingdom_a,kingdom_b,status,relation,trade_until,last_contact_at,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(kingdom_a,kingdom_b) DO UPDATE SET status=excluded.status,relation=excluded.relation,trade_until=excluded.trade_until,updated_at=excluded.updated_at')
+    .run(x,y,status,score,status==='trade'?now()+86400000:old.trade_until,old.last_contact_at,now());
+}
+const AI_KINGS=[
+  {key:'north',name:'Veyr Krallığı',tag:'VEYR',ruler:'Kral Aurelian',personality:'diplomatic',motto:'Sözümüz çelikten keskindir.',color1:'#294a70',color2:'#d2b36b',pattern:'diagonal',emblem:'crown'},
+  {key:'sun',name:'Solmere İmparatorluğu',tag:'SOL',ruler:'İmparatoriçe Elira',personality:'industrialist',motto:'Bilgi, gücün temelidir.',color1:'#8a6728',color2:'#e2c77c',pattern:'quarters',emblem:'star'},
+  {key:'ash',name:'Ashford Hanedanlığı',tag:'ASH',ruler:'Kral Thorne',personality:'expansionist',motto:'Sınırlarımız ufuktur.',color1:'#702f32',color2:'#d5d0bd',pattern:'horizontal',emblem:'sword'},
+  {key:'mere',name:'Norhaven Krallığı',tag:'NOR',ruler:'Kraliçe Maelis',personality:'defensive',motto:'Halkımızın huzuru.',color1:'#35614d',color2:'#d9dfc9',pattern:'cross',emblem:'tower'}
+];
+function seedAiKingdoms(){
+  if(db.prepare('SELECT COUNT(*) n FROM kingdoms WHERE is_ai=1').get().n)return;
+  for(let i=0;i<AI_KINGS.length;i++){
+    const d=AI_KINGS[i],target=[[.18,.24],[.78,.22],[.22,.76],[.80,.77]][i];
+    const candidates=world.cells.filter(c=>c.land&&!['mountain','snow','lake'].includes(c.terrain)&&!db.prepare('SELECT owner_id FROM territories WHERE id=?').get(c.id)?.owner_id);
+    candidates.sort((a,b)=>Math.hypot(a.x/world.W-target[0],a.y/world.H-target[1])-Math.hypot(b.x/world.W-target[0],b.y/world.H-target[1]));
+    let capital=null;
+    for(const c of candidates){
+      const area=new Set([c.id,...c.nb]);c.nb.forEach(n=>(cell(n).nb||[]).forEach(x=>area.add(x)));
+      if([...area].some(id=>db.prepare('SELECT owner_id FROM territories WHERE id=?').get(id)?.owner_id))continue;
+      capital=c;break;
+    }
+    if(!capital)continue;
+    const username='ai_'+d.key;let u=db.prepare('SELECT id FROM users WHERE username=?').get(username);
+    if(!u){const uid=db.prepare('INSERT INTO users(username,pass_hash,created_at,display_name) VALUES(?,?,?,?)').run(username,'!NPC_ONLY_'+crypto.randomBytes(24).toString('hex'),now(),d.ruler).lastInsertRowid;u={id:uid};}
+    const existing=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(u.id);if(existing)continue;
+    const kid=db.prepare('INSERT INTO kingdoms(user_id,name,tag,color1,color2,pattern,emblem,capital_id,gold,food,wood,stone,iron,last_tick,created_at,motto,is_ai,personality,era,reputation,ai_last_action) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?)')
+      .run(u.id,d.name,d.tag,d.color1,d.color2,d.pattern,d.emblem,capital.id,2200,1800,1200,900,650,now(),now(),d.motto,d.personality,1,65,now()).lastInsertRowid;
+    const territoryIds=[capital.id,...capital.nb.map(id=>cell(id)).filter(c=>c.land&&!['mountain','snow','lake'].includes(c.terrain)&&!db.prepare('SELECT owner_id FROM territories WHERE id=?').get(c.id)?.owner_id).sort((a,b)=>b.strategic-a.strategic).slice(0,2).map(c=>c.id)];
+    territoryIds.forEach(id=>db.prepare('UPDATE territories SET owner_id=?,captured_at=? WHERE id=?').run(kid,now(),id));
+    db.prepare('INSERT INTO buildings(territory_id,type,level) VALUES(?,?,?)').run(capital.id,'barracks',1);
+    db.prepare('INSERT INTO buildings(territory_id,type,level) VALUES(?,?,?)').run(capital.id,'farm',1);
+    db.prepare('INSERT INTO buildings(territory_id,type,level) VALUES(?,?,?)').run(capital.id,'wall',1);
+    db.prepare('INSERT INTO units(kingdom_id,territory_id,unit,count) VALUES(?,?,?,?)').run(kid,capital.id,'spearman',8);
+    addRoyalMessage(kid,null,'world',d.name+' kuruldu. '+d.ruler+' krallığın başına geçti.');
+  }
+}
+if(process.env.DOMINION_TESTING!=='1')seedAiKingdoms();
+function pushDiplomacy(ws){
+  const mine=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);if(!mine)return;
+  const others=db.prepare('SELECT * FROM kingdoms WHERE id<>? ORDER BY is_ai DESC,name').all(mine.id).map(k=>{
+    const r=relationOf(mine.id,k.id);return{...pub(k),relation:r.relation,status:r.status,trade_until:r.trade_until};
+  });
+  const offers=db.prepare('SELECT o.*,k.name from_name,k.tag from_tag,k.is_ai from_ai FROM diplomacy_offers o JOIN kingdoms k ON k.id=o.from_id WHERE o.to_id=? AND o.status="pending" AND o.expires_at>? ORDER BY o.created_at DESC').all(mine.id,now());
+  send(ws,{type:'diplomacy_state',kingdoms:others,offers});
+}
+
 // ---- http ----
 const app=express();app.use(require('compression')());app.use(express.json({limit:'10kb'}));
 app.use(express.static(path.join(__dirname,'..','public'),{maxAge:0,etag:true}));
@@ -77,12 +140,14 @@ const send=(ws,o)=>ws.readyState===1&&ws.send(JSON.stringify(o));
 const bcast=o=>wss.clients.forEach(c=>send(c,o));
 const online=()=>[...new Set([...wss.clients].map(c=>c.user.id))].length;
 function kState(ws){const k=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);if(!k)return null;
-  const t=tick(k.id);ws.kid=k.id;return{kingdom:pub(t),res:Object.fromEntries(RES.map(r=>[r,Math.floor(t[r])])),perHour:t.perHour,cap:t.cap,territories:owned(k.id),...G.snapshot(k.id),income:income(k.id),now:now()};}
+  const t=tick(k.id);ws.kid=k.id;
+  const royalMessages=db.prepare('SELECT m.id,m.category,m.text,m.ts,k.name speaker,k.tag speaker_tag,k.is_ai speaker_ai FROM royal_messages m LEFT JOIN kingdoms k ON k.id=m.from_kingdom_id WHERE m.to_kingdom_id IS NULL OR m.to_kingdom_id=? ORDER BY m.ts DESC LIMIT 30').all(k.id);
+  return{kingdom:pub(t),res:Object.fromEntries(RES.map(r=>[r,Math.floor(t[r])])),perHour:t.perHour,cap:t.cap,territories:owned(k.id),royalMessages,...G.snapshot(k.id),income:income(k.id),now:now()};}
 function pushState(ws){const s=kState(ws);send(ws,{type:'state',state:s});}
 const CONQUEST_COST={gold:150,food:100,wood:50,stone:0,iron:0},COOLDOWN=3000;
 wss.on('connection',ws=>{
   ws.on('error',()=>{});
-  const init=()=>{send(ws,{type:'defs',buildings:G.BUILDINGS,units:G.UNITS});pushState(ws);send(ws,{type:'world',kingdoms:kingdoms(),ownership:ownership(),online:online()});
+  const init=()=>{send(ws,{type:'defs',buildings:G.BUILDINGS,units:G.UNITS,technologies:G.TECHS});pushState(ws);pushDiplomacy(ws);send(ws,{type:'world',kingdoms:kingdoms(),ownership:ownership(),online:online()});
     send(ws,{type:'chat_history',msgs:db.prepare('SELECT name,text,ts FROM chat ORDER BY id DESC LIMIT 50').all().reverse()});};
   init();bcast({type:'online',n:online()});
   ws.on('close',()=>bcast({type:'online',n:online()}));
@@ -111,7 +176,10 @@ function handle(ws,m){
         .run(ws.user.id,name,tag.toUpperCase(),color1,color2,pattern,emblem,territory,1000,800,500,300,200,now(),now(),motto).lastInsertRowid;
       db.prepare('UPDATE territories SET owner_id=?,captured_at=? WHERE id=?').run(kid,now(),territory);return kid;});
     try{tx();}catch(e){return send(ws,{type:'error',error:e.message==='taken'?'Bu bölge zaten sahipli.':e.message==='near'?'Başka bir krallığa çok yakın.':'Hata.'});}
-    pushState(ws);bcast({type:'world',kingdoms:kingdoms(),ownership:ownership(),online:online()});
+    const playerKingdom=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);
+    const ai=db.prepare('SELECT id FROM kingdoms WHERE is_ai=1 ORDER BY RANDOM() LIMIT 1').get();
+    if(ai&&playerKingdom)addRoyalMessage(ai.id,playerKingdom.id,'diplomacy','Yeni hükümdar, krallığınızın kuruluşunu öğrendik. Sınırlarımızda barış ve karşılıklı saygı olmasını umuyoruz.');
+    pushState(ws);pushDiplomacy(ws);bcast({type:'world',kingdoms:kingdoms(),ownership:ownership(),online:online()});
     wss.clients.forEach(c=>c!==ws&&pushState(c));return;}
   if(m.type==='update_profile'){
     if(limited('pupd'+ws.user.id,15,36e5))return send(ws,{type:'error',error:'Çok fazla değişiklik, sonra dene.'});
@@ -141,9 +209,104 @@ function handle(ws,m){
       stats:{territories:ids.length,pop:ids.reduce((a,i)=>a+cell(i).pop,0),units:db.prepare('SELECT COALESCE(SUM(count),0) n FROM units WHERE kingdom_id=?').get(k.id).n,online:[...wss.clients].some(c=>c.user.id===k.user_id)}}});}
   if(!ws.kid&&!db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id))return send(ws,{type:'error',error:'Önce krallık kur.'});
   if(m.type==='sync')return pushState(ws);
+  if(m.type==='set_tax'){
+    const mine=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id),rate=Number(m.rate);
+    if(!mine)return send(ws,{type:'error',error:'Önce krallık kur.'});
+    if(!Number.isInteger(rate)||rate<0||rate>30)return send(ws,{type:'error',error:'Vergi oranı 0 ile 30 arasında olmalı.'});
+    const happiness=Math.max(25,Math.min(95,90-Math.max(0,rate-5)*2));
+    db.prepare('UPDATE kingdoms SET tax_rate=?,happiness=? WHERE id=?').run(rate,happiness,mine.id);
+    addRoyalMessage(null,mine.id,'council','Kraliyet Konseyi vergi oranını %'+rate+' olarak belirledi. Halk memnuniyeti '+happiness+' seviyesinde.');
+    pushState(ws);return;
+  }
   if(m.type==='rankings'){const rows=db.prepare('SELECT * FROM kingdoms').all().map(k=>{const ids=owned(k.id);
       return{...pub(k),territories:ids.length,pop:ids.reduce((s,i)=>s+cell(i).pop,0),units:db.prepare('SELECT COALESCE(SUM(count),0) n FROM units WHERE kingdom_id=?').get(k.id).n};});
     return send(ws,{type:'rankings',rows:rows.sort((a,b)=>b.territories-a.territories||b.pop-a.pop).slice(0,50)});}
+
+  if(m.type==='diplomacy_state')return pushDiplomacy(ws);
+  if(m.type==='diplomacy_action'){
+    const mine=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);if(!mine)return send(ws,{type:'error',error:'Önce krallık kur.'});
+    if(limited('dip'+ws.user.id,12,30000))return send(ws,{type:'error',error:'Diplomasi işlemleri için biraz bekle.'});
+    const action=String(m.action||''),target=Number(m.kingdom_id);
+    if(action==='accept'||action==='reject'){
+      const offer=db.prepare('SELECT * FROM diplomacy_offers WHERE id=? AND to_id=? AND status="pending" AND expires_at>?').get(Number(m.offer_id),mine.id,now());
+      if(!offer)return send(ws,{type:'error',error:'Teklif artık geçerli değil.'});
+      const accepted=action==='accept';db.prepare('UPDATE diplomacy_offers SET status=? WHERE id=?').run(accepted?'accepted':'rejected',offer.id);
+      const from=db.prepare('SELECT * FROM kingdoms WHERE id=?').get(offer.from_id);
+      if(accepted)setRelation(mine.id,from.id,offer.kind==='alliance'?'allied':'trade',offer.kind==='alliance'?12:8);
+      addRoyalMessage(mine.id,from.id,'diplomacy',accepted?'Teklifinizi kabul ediyoruz. İki krallık için yeni bir dönem başlasın.':'Teklifinizi şu aşamada kabul edemiyoruz.');
+      addRoyalMessage(from.id,mine.id,'diplomacy',accepted?'Diplomatik teklif kabul edildi.':'Diplomatik teklif reddedildi.');
+    }else{
+      const other=db.prepare('SELECT * FROM kingdoms WHERE id=?').get(target);
+      if(!Number.isInteger(target)||!other||target===mine.id)return send(ws,{type:'error',error:'Geçersiz krallık.'});
+      const rel=relationOf(mine.id,target);
+      if(action==='war'||action==='peace'){
+        setRelation(mine.id,target,action==='war'?'war':'neutral',action==='war'?-18:12);
+        addRoyalMessage(mine.id,target,'diplomacy',action==='war'?'Krallığımız iki ülke arasında savaş hâli ilan etmiştir.':'Barış görüşmelerinin yeniden başlamasını teklif ediyoruz.');
+        addRoyalMessage(target,mine.id,'diplomacy',action==='war'?'Savaş ilanınız sarayımıza ulaştı. Ordularımız hazır.':'Barış teklifiniz kraliyet konseyinde değerlendiriliyor.');
+      }else if(action==='alliance'||action==='trade'){
+        if(rel.status==='war'&&action==='alliance')return send(ws,{type:'error',error:'Önce barış yapmalısınız.'});
+        const open=db.prepare('SELECT id FROM diplomacy_offers WHERE from_id=? AND to_id=? AND status="pending" AND expires_at>?').get(mine.id,target,now());
+        if(open)return send(ws,{type:'error',error:'Bu krallığa zaten bekleyen bir teklif gönderdin.'});
+        const message=action==='alliance'?'Krallıklarımız arasında karşılıklı savunma ve dostluk anlaşması öneriyoruz.':'Krallıklarımız arasında düzenli ticaret yolları açmayı öneriyoruz.';
+        const offerId=db.prepare('INSERT INTO diplomacy_offers(from_id,to_id,kind,status,message,created_at,expires_at) VALUES(?,?,?,"pending",?,?,?)').run(mine.id,target,action,message,now(),now()+86400000).lastInsertRowid;
+        if(other.is_ai){
+          const bonus=other.personality==='diplomatic'?18:other.personality==='industrialist'?10:other.personality==='defensive'?5:-8;
+          const threshold=action==='alliance'?58:42,accepted=rel.relation+bonus>=threshold;
+          db.prepare('UPDATE diplomacy_offers SET status=? WHERE id=?').run(accepted?'accepted':'rejected',offerId);
+          if(accepted)setRelation(mine.id,target,action==='alliance'?'allied':'trade',action==='alliance'?14:10);
+          addRoyalMessage(target,mine.id,'diplomacy',accepted?(action==='alliance'?'Teklifinizi kabul ediyoruz. Krallıklarımızın dostluğu güçlensin.':'Ticaret anlaşmanızı kabul ediyoruz. Kervanlarımız yola çıkıyor.'):(action==='alliance'?'İttifak teklifiniz için henüz yeterli güven oluşmadı.':'Ticaret koşullarını şu an uygun bulmuyoruz.'));
+        }else addRoyalMessage(mine.id,target,'diplomacy',message);
+      }else return send(ws,{type:'error',error:'Bilinmeyen diplomasi işlemi.'});
+    }
+    pushDiplomacy(ws);pushState(ws);
+    wss.clients.forEach(c=>{if(c.kid===target||c.kid===mine.id){pushDiplomacy(c);pushState(c);}});
+    return;
+  }
+  if(m.type==='research'){
+    const mine=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);if(!mine)return send(ws,{type:'error',error:'Önce krallık kur.'});
+    const tech=G.TECHS[m.technology_id];if(!tech)return send(ws,{type:'error',error:'Bilinmeyen teknoloji.'});
+    const done=new Set(db.prepare('SELECT technology_id FROM research WHERE kingdom_id=?').all(mine.id).map(r=>r.technology_id));
+    if(done.has(m.technology_id))return send(ws,{type:'error',error:'Bu teknoloji zaten araştırıldı.'});
+    if(db.prepare('SELECT 1 FROM research_queue WHERE kingdom_id=?').get(mine.id))return send(ws,{type:'error',error:'Araştırma kuyruğun dolu.'});
+    if(!tech.requires.every(id=>done.has(id)))return send(ws,{type:'error',error:'Önce gerekli teknolojileri araştırmalısın.'});
+    const k=tick(mine.id);for(const r of RES)if((tech.cost[r]||0)>k[r])return send(ws,{type:'error',error:'Araştırma için yeterli kaynak yok.'});
+    db.prepare('UPDATE kingdoms SET '+RES.map(r=>r+'='+r+'-'+(tech.cost[r]||0)).join(',')+' WHERE id=?').run(mine.id);
+    const finish=now()+tech.time;db.prepare('INSERT INTO research_queue(kingdom_id,technology_id,started_at,finish_at) VALUES(?,?,?,?)').run(mine.id,m.technology_id,now(),finish);
+    G.audit(mine.id,'research',{technology:m.technology_id,cost:tech.cost});addRoyalMessage(null,mine.id,'council','Kraliyet akademisi '+tech.name+' araştırmasına başladı.');
+    return pushState(ws);
+  }
+  if(m.type==='attack'){
+    const mine=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id),targetId=Number(m.territory);
+    if(!mine)return send(ws,{type:'error',error:'Önce krallık kur.'});
+    if(limited('attack'+ws.user.id,6,30000))return send(ws,{type:'error',error:'Saldırılar arasında biraz bekle.'});
+    const target=Number.isInteger(targetId)?cell(targetId):null,tr=Number.isInteger(targetId)?db.prepare('SELECT owner_id FROM territories WHERE id=?').get(targetId):null;
+    if(!target||!target.land||!tr?.owner_id||tr.owner_id===mine.id)return send(ws,{type:'error',error:'Saldırı hedefi geçersiz.'});
+    const enemy=tr.owner_id,rel=relationOf(mine.id,enemy);
+    if(rel.status!=='war')return send(ws,{type:'error',error:'Saldırmadan önce savaş ilan etmelisin.'});
+    const neighbors=target.nb.filter(id=>db.prepare('SELECT 1 FROM territories WHERE id=? AND owner_id=?').get(id,mine.id));
+    if(!neighbors.length)return send(ws,{type:'error',error:'Yalnızca komşu düşman bölgelerine saldırabilirsin.'});
+    const attackRows=db.prepare('SELECT territory_id t,unit,count FROM units WHERE kingdom_id=? AND territory_id IN ('+neighbors.map(()=>'?').join(',')+')').all(mine.id,...neighbors);
+    const defendRows=db.prepare('SELECT territory_id t,unit,count FROM units WHERE kingdom_id=? AND territory_id=?').all(enemy,targetId);
+    const power=rows=>rows.reduce((sum,r)=>sum+r.count*(G.UNITS[r.unit].atk+G.UNITS[r.unit].def)*G.UNITS[r.unit].hp/100,0);
+    const totalAttack=attackRows.reduce((sum,r)=>sum+r.count,0),attacking=power(attackRows),defending=power(defendRows)+target.defense*7;
+    if(!attacking)return send(ws,{type:'error',error:'Sınır bölgesinde asker yok. Önce ordu eğit.'});
+    let losses;
+    if(attacking<=defending)losses=Math.min(totalAttack,Math.max(1,Math.ceil(totalAttack*.3)));
+    else losses=Math.min(Math.max(0,totalAttack-1),Math.max(1,Math.ceil(totalAttack*.18)));
+    for(const r of attackRows){const n=Math.min(losses,r.count);if(n){db.prepare('UPDATE units SET count=count-? WHERE kingdom_id=? AND territory_id=? AND unit=?').run(n,mine.id,r.t,r.unit);losses-=n;}}
+    db.prepare('DELETE FROM units WHERE count<=0').run();
+    if(attacking<=defending){
+      addRoyalMessage(enemy,mine.id,'war','Savunma birliklerimiz saldırınızı püskürttü. Sınırlarımızı koruyoruz.');
+      pushState(ws);return send(ws,{type:'error',error:'Saldırı başarısız oldu. Birliklerin kayıp verdi.'});
+    }
+    db.prepare('DELETE FROM units WHERE kingdom_id=? AND territory_id=?').run(enemy,targetId);
+    db.prepare('UPDATE territories SET owner_id=?,captured_at=? WHERE id=?').run(mine.id,now(),targetId);
+    addRoyalMessage(mine.id,enemy,'war',target.n+' bölgesi fethedildi. Ordularımız sınırda zafer kazandı.');
+    addRoyalMessage(enemy,mine.id,'war',target.n+' bölgesini kaybettik. Kraliyet konseyi karşılık vermeyi tartışıyor.');
+    G.audit(mine.id,'attack',{target:targetId,enemy,attacking,defending});
+    pushState(ws);bcast({type:'world',kingdoms:kingdoms(),ownership:ownership(),online:online()});
+    wss.clients.forEach(c=>{if(c.kid===enemy)pushState(c);});return;
+  }
   if(m.type==='chat'){const k=db.prepare('SELECT id,name FROM kingdoms WHERE user_id=?').get(ws.user.id);
     const text=typeof m.text==='string'?m.text.trim().slice(0,200):'';if(!text)return;
     if(limited('chat'+ws.user.id,6,10000))return send(ws,{type:'error',error:'Çok hızlı mesaj.'});
@@ -182,6 +345,57 @@ function handle(ws,m){
     if(res)return send(ws,{type:'error',error:res});
     pushState(ws);return bcast({type:'ownership',changes:[{id,owner_id:ws.kid}]});}
 }
+
+function worldPulse(){
+  const players=db.prepare('SELECT * FROM kingdoms WHERE is_ai=0').all();
+  const ais=db.prepare('SELECT * FROM kingdoms WHERE is_ai=1').all();
+  for(const player of players)for(const ai of ais){
+    let rel=relationOf(player.id,ai.id);
+    const [pa,pb]=pairIds(player.id,ai.id);
+    const hasRelation=db.prepare('SELECT 1 FROM diplomacy WHERE kingdom_a=? AND kingdom_b=?').get(pa,pb);
+    if(!hasRelation){setRelation(player.id,ai.id,'neutral',0);rel=relationOf(player.id,ai.id);}
+    if(now()-rel.last_contact_at>120000){
+      const lines={
+        allied:'Dostluğumuz güçleniyor. Ortak geleceğimiz için yeni projeler hazırlıyoruz.',
+        trade:'Ticaret kervanlarımızın güvenle ilerlediğini bildirmek isterim.',
+        war:'Sınırlarımızdaki durum ciddiyetini koruyor. Sarayımız gelişmeleri izliyor.',
+        neutral:ai.personality==='diplomatic'?'Elçilerimiz iki krallık arasında kalıcı bir dostluk kurmak istiyor.':
+          ai.personality==='expansionist'?'Haritamızda yeni hedefler belirledik. Güçlü krallıklarla dengeli ilişkiler kurmak isteriz.':
+          ai.personality==='industrialist'?'Akademilerimiz yeni makineler üzerinde çalışıyor. Bilgi ve ticaret paylaşımına açığız.':
+          'Halkımız sınırlarımızda barış istiyor. Komşuluk ilişkilerimizi geliştirelim.'
+      };
+      addRoyalMessage(ai.id,player.id,'diplomacy',lines[rel.status]||lines.neutral);
+      db.prepare('UPDATE diplomacy SET last_contact_at=?,updated_at=? WHERE kingdom_a=? AND kingdom_b=?').run(now(),now(),pa,pb);
+      if(rel.status==='neutral'&&rel.relation>=48&&['diplomatic','industrialist'].includes(ai.personality)&&Math.random()<.10){
+        const kind=ai.personality==='diplomatic'?'alliance':'trade';
+        const msg=kind==='alliance'?'Krallıklarımız arasında dostluk ve karşılıklı destek anlaşması öneriyoruz.':'Üretim fazlamızı paylaşacağımız bir ticaret anlaşması öneriyoruz.';
+        db.prepare('INSERT INTO diplomacy_offers(from_id,to_id,kind,status,message,created_at,expires_at) VALUES(?,?,?,"pending",?,?,?)').run(ai.id,player.id,kind,msg,now(),now()+86400000);
+        addRoyalMessage(ai.id,player.id,'diplomacy',kind==='alliance'?'Majesteleri, ittifak teklifimizi değerlendirmenizi bekliyoruz.':'Majesteleri, ticaret anlaşması teklifimizi sarayınıza iletiyoruz.');
+      }
+    }
+  }
+  let changed=false;
+  for(const ai of ais){
+    tick(ai.id);
+    if(now()-ai.ai_last_action<180000)continue;
+    const frontier=new Set();
+    for(const id of owned(ai.id))for(const n of cell(id).nb){
+      if(cell(n).land&&!db.prepare('SELECT owner_id FROM territories WHERE id=?').get(n)?.owner_id)frontier.add(n);
+    }
+    const target=[...frontier].map(id=>cell(id)).sort((a,b)=>b.strategic-a.strategic)[0];
+    const current=db.prepare('SELECT gold,food,wood FROM kingdoms WHERE id=?').get(ai.id);
+    if(target&&current.gold>=150&&current.food>=100&&current.wood>=50){
+      db.prepare('UPDATE kingdoms SET gold=gold-150,food=food-100,wood=wood-50,ai_last_action=? WHERE id=?').run(now(),ai.id);
+      db.prepare('UPDATE territories SET owner_id=?,captured_at=? WHERE id=?').run(ai.id,now(),target.id);
+      addRoyalMessage(ai.id,null,'world',ai.name+' sınırlarını genişleterek '+target.name+' bölgesini kontrol altına aldı.');
+      changed=true;
+    }else db.prepare('UPDATE kingdoms SET ai_last_action=? WHERE id=?').run(now(),ai.id);
+  }
+  if(changed)bcast({type:'world',kingdoms:kingdoms(),ownership:ownership(),online:online()});
+  for(const ws of wss.clients)if(ws.kid)pushState(ws);
+}
+
 setInterval(()=>wss.clients.forEach(ws=>ws.kid&&pushState(ws)),15000);
+if(process.env.DOMINION_TESTING!=='1')setInterval(worldPulse,45000);
 server.listen(PORT,()=>console.log('DOMINION http://localhost:'+PORT));
 module.exports={server};

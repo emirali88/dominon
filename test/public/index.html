@@ -32,13 +32,26 @@
 <section><div class="lbl">Başlangıç bölgesi <span id="pick" class="hint">— haritadan seç</span></div><canvas id="cmap" width="760" height="460"></canvas>
 <button id="found" class="primary">Krallığı Kur</button><div id="cerr" class="err"></div></section></div></div></div>
 <div id="game" class="hidden">
-<header id="top"><div id="kbanner"><canvas id="kflag" width="44" height="30"></canvas><div><b id="kn">—</b><small id="kmotto"></small></div></div>
+<header id="top"><div id="kbanner"><canvas id="kflag" width="44" height="30"></canvas><div><b id="kn">—</b><small id="kmotto"></small></div></div><span id="eraBadge" class="era-badge">ORTA ÇAĞ</span>
 <div id="res"></div><div class="grow"></div><span id="onl" class="onl"></span><div id="me" class="me" title="Ayarlar"></div><button class="ibtn" id="btnChat" title="Sohbet"><svg class="ic"><use href="#i-chat"/></svg><i id="badge" class="badge hidden"></i></button></header>
 <nav id="rail"></nav>
 <main><canvas id="map"></canvas><canvas id="fx"></canvas><canvas id="mini" width="220" height="132"></canvas>
 <div id="modes"></div><div id="tip" class="hidden"></div>
+<section id="royalbar" aria-live="polite">
+  <div class="royal-portrait" id="royalSeal">♛</div>
+  <div class="royal-copy">
+    <div class="royal-heading"><b id="royalSpeaker">Kraliyet Konseyi</b><span id="royalMeta">SARAYDAN HABERLER</span></div>
+    <p id="royalText">Majesteleri, krallığınızın yönetimi hazır. Elçilerden gelecek haberler burada duyurulacak.</p>
+  </div>
+  <div class="royal-controls">
+    <span id="royalIndex">—</span>
+    <button id="royalPrev" aria-label="Önceki mesaj">‹</button>
+    <button id="royalNext" aria-label="Sonraki mesaj">›</button>
+    <button id="royalHistory">HABERLER</button>
+  </div>
+</section>
 <section id="view" class="panel hidden"></section>
 <section id="chatbox" class="panel hidden"><div id="chat"></div><input id="ci" placeholder="Mesaj yaz…" maxlength="200"></section></main>
 <aside id="side"><div id="sel"><p class="hint pad">Haritada bir bölgeye tıkla.</p></div></aside></div>
 <div id="modal" class="hidden"></div><div id="toast"></div><div id="fatal" class="hidden"></div>
-<script src="maprender.js"></script><script src="app.js"></script></body></html>
+<script src="maprender.js"></script><script src="app.js"></script><script src="living.js"></script></body></html>

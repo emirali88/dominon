@@ -85,3 +85,78 @@ input:focus,select:focus{box-shadow:0 0 0 3px rgba(201,164,92,.13)}
 .screen .panel{animation:panelIn .35s cubic-bezier(.2,.75,.25,1) both}
 @keyframes panelIn{from{opacity:0;transform:translateY(9px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+
+/* DOMINION Living World — classic PC strategy interface */
+:root{--bg:#090806;--p1:#17110b;--p2:#21180e;--ln:#665033;--gold:#c49a50;--gold2:#ecd39a;--tx:#e7dcc2;--mu:#aa9a7d;--red:#a54435;--grn:#82a66d;--fh:'Cinzel','Trajan Pro',Georgia,serif;--fb:'Alegreya Sans','Segoe UI',system-ui,sans-serif}
+body{background:#080705;color:var(--tx)}
+#top{background:linear-gradient(180deg,#352516,#1c140c 58%,#100b07);border-bottom:2px solid #80613a;box-shadow:0 3px 14px #000}
+#kbanner b{color:#f0d69a;text-shadow:0 1px 3px #000}
+#rail{background:linear-gradient(90deg,#21170e,#130e09);border-right:2px solid #61482c}
+#rail button{color:#b8a27e;border-bottom:1px solid rgba(176,139,78,.12);padding:10px 0}
+#rail button.on{color:#f4d99e;background:linear-gradient(90deg,rgba(195,150,69,.25),transparent);border-left-color:#e3b85f}
+#side{background:linear-gradient(180deg,#21180f,#100b07);border-left:2px solid #61482c}
+.panel{background:linear-gradient(180deg,#2a1d12,#171009);border:1px solid #8a6a3d;border-radius:2px;box-shadow:0 0 0 2px #0a0704,0 14px 36px #000,inset 0 1px rgba(255,220,150,.12)}
+button,input,select,textarea{border-radius:2px}
+button{background:linear-gradient(#3b2b1a,#1c130b);border-color:#705333;color:#e6d5b4}
+button:hover:not(:disabled){background:linear-gradient(#594024,#2a1b0d);border-color:#d0a75d;color:#ffe4a8}
+button.primary{background:linear-gradient(#d2af66,#89612b);color:#201407;border:1px solid #f1d18a}
+#view{border-radius:2px;background:linear-gradient(180deg,rgba(38,27,17,.97),rgba(18,12,7,.98));border-color:#8a6a3d}
+#view h2{color:#f1d69b;text-shadow:0 1px 3px #000}
+#mini{border-radius:1px;border:2px solid #9a7544}
+#modes{border-radius:1px;border-color:#82643b;background:rgba(26,18,10,.94)}
+#modes button{font-family:var(--fh);font-size:11px}
+#chatbox{top:70px;bottom:auto;right:12px;border:1px solid #967143;border-radius:2px;background:#1a120a}
+#chatbox input{background:#0e0905}
+#toast{border-radius:2px}
+.era-badge{font:700 10px var(--fh);letter-spacing:.1em;color:#f0d59b;border:1px solid #86633a;background:#1e140a;padding:6px 9px;white-space:nowrap}
+#royalbar{position:absolute;z-index:6;left:50%;bottom:13px;transform:translateX(-50%);width:min(720px,calc(100% - 260px));min-height:88px;display:flex;align-items:center;gap:13px;padding:10px 13px;background:linear-gradient(180deg,rgba(69,48,27,.98),rgba(28,18,10,.99));border:2px solid #a17a43;box-shadow:0 5px 24px #000,inset 0 1px rgba(255,230,170,.3);color:#f0e2c4}
+#royalbar:before,#royalbar:after{content:"";position:absolute;width:8px;height:8px;border:1px solid #e0b66c}
+#royalbar:before{left:3px;top:3px;border-right:0;border-bottom:0}
+#royalbar:after{right:3px;bottom:3px;border-left:0;border-top:0}
+.royal-portrait{width:55px;height:55px;flex:none;display:grid;place-items:center;border:2px solid #bd9555;background:radial-gradient(circle at 35% 30%,#907044,#392414 70%);box-shadow:0 2px 8px #000;color:#ffe4a0;font:30px Georgia,serif}
+.royal-copy{min-width:0;flex:1}
+.royal-heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.royal-heading b{font:700 13px var(--fh);color:#f5d99c;letter-spacing:.04em}
+.royal-heading span{font-size:9px;letter-spacing:.13em;color:#c5a66e}
+#royalText{margin:5px 0 0;font:14px/1.3 Georgia,serif;color:#e9dcc1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.royal-controls{display:flex;align-items:center;gap:4px;flex:none}
+.royal-controls span{font-size:10px;color:#c5a66e;min-width:28px;text-align:center}
+.royal-controls button{padding:5px 8px;font-size:12px}
+#royalHistory{font:700 9px var(--fh);letter-spacing:.06em}
+#royalbar.royal-war{border-color:#a74a3e;background:linear-gradient(180deg,#54251e,#21100d)}
+#royalbar.royal-war .royal-portrait{border-color:#d27a64}
+.era-banner{padding:10px;background:linear-gradient(90deg,#4a341c,#21170d);border:1px solid #8e6b3e;color:#f1d49a;font:700 12px var(--fh);letter-spacing:.12em;margin:12px 0}
+.subhead{font:700 13px var(--fh);letter-spacing:.1em;color:#d3b16e;margin:20px 0 10px}
+.diplomacy-grid,.tech-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(245px,1fr));gap:10px;margin-top:12px}
+.king-card,.tech-card,.offer-row,.news-item,.advisor-note,.research-current,.tax-control{background:linear-gradient(180deg,#2a1c10,#171008);border:1px solid #62492a;padding:12px;box-shadow:inset 0 1px rgba(255,225,165,.06)}
+.king-card{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.king-seal{width:42px;height:42px;display:grid;place-items:center;flex:none;background:#3c2a17;border:1px solid #a37b43;color:#f0cf86;font-size:25px}
+.king-info{flex:1;min-width:130px;display:flex;flex-direction:column;gap:3px}
+.king-info b,.tech-card h3{font:700 13px var(--fh);color:#efd49a}
+.king-info small,.tech-card small{color:#b8a27e;font-size:11px}
+.king-actions{width:100%;display:flex;gap:5px;flex-wrap:wrap}
+.king-actions button{flex:1;padding:6px 7px;font-size:11px}
+button.danger{border-color:#8f4134;color:#e7a69a}
+.offer-row{display:flex;justify-content:space-between;gap:12px;align-items:center;margin:8px 0}
+.offer-row p,.tech-card p,.advisor-note p{margin:5px 0;color:#d1c0a0;font-size:13px}
+.offer-row small{color:#b89b69}
+.tech-card{display:flex;flex-direction:column;gap:8px;min-height:205px}
+.tech-era,.news-kind{font:700 9px var(--fh);letter-spacing:.12em;color:#d7b773}
+.tech-effect{color:#9ec184;font-size:12px;border-left:2px solid #8b9c58;padding-left:8px}
+.tech-card button{margin-top:auto;font-size:11px}
+.tech-card.complete{border-color:#78905c;background:linear-gradient(180deg,#29331f,#171b12)}
+.research-current{display:flex;justify-content:space-between;margin:10px 0;color:#f0d59b}
+.news-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.news-item{display:flex;gap:12px;align-items:flex-start}
+.news-item p{margin:4px 0;color:#d4c3a1}
+.news-item small{color:#a99470;font-size:11px}
+.news-kind{width:92px;flex:none;padding-top:2px}
+.advisor-note{margin:14px 0;border-color:#8b7045}
+.advisor-note b{font:700 13px var(--fh);color:#f0d49a}
+.tax-control{display:grid;grid-template-columns:120px 1fr auto;align-items:center;gap:8px}
+.tax-control label{color:#d7bd8e}
+.tax-control small{grid-column:1/4;color:#ad9a78}
+#view{bottom:112px}
+@media(max-width:980px){#royalbar{left:12px;right:12px;bottom:12px;transform:none;width:auto;min-height:76px}.royal-portrait{width:42px;height:42px;font-size:23px}.royal-controls{gap:2px}.royal-controls button{padding:4px 6px}#view{bottom:100px}}
+@media(max-width:660px){#royalbar{gap:7px;padding:7px;min-height:70px}.royal-portrait{display:none}.royal-controls span{display:none}#royalHistory{display:none}#royalText{font-size:12px}#top{gap:7px;padding:0 7px}#res .chip{min-width:74px;padding:4px 7px}#onl{display:none}.king-actions button{font-size:10px}.tax-control{grid-template-columns:1fr}.tax-control small{grid-column:1}}
