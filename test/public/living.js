@@ -31,7 +31,7 @@ renderTop=function(){
 };
 const baseRail=buildRail;
 buildRail=function(){
- const items=[['world','map','Harita'],['kingdom','crown','Krallık'],['army','sword','Ordu'],['cities','castle','Şehirler'],['dip','scales','Diplomasi'],['res','book','Teknoloji'],['life','star','Yaşayan Dünya'],['chronicle','chat','Kronoloji'],['council','crown','Konsey'],['news','chat','Haberler'],['rank','trophy','Sıralama'],['settings','gear','Ayarlar']];
+ const items=[['world','map','Harita'],['kingdom','crown','Krallık'],['economy','gold','Ekonomi'],['army','sword','Ordu'],['cities','castle','Şehirler'],['dip','scales','Diplomasi'],['res','book','Teknoloji'],['life','star','Yaşayan Dünya'],['chronicle','chat','Kronoloji'],['council','crown','Konsey'],['news','chat','Haberler'],['rank','trophy','Sıralama'],['settings','gear','Ayarlar']];
  document.getElementById('rail').innerHTML=items.map(function(item){return '<button data-v="'+item[0]+'" class="'+(item[0]===viewName?'on':'')+'" title="'+item[2]+'">'+ic(item[1])+'<span>'+item[2]+'</span></button>';}).join('');
  document.getElementById('rail').onclick=function(e){const b=e.target.closest('button[data-v]');if(b)setView(b.dataset.v===viewName&&viewName!=='world'?'world':b.dataset.v);};
 };
@@ -130,6 +130,7 @@ function renderChronicle(){
 const baseRenderView=renderView;
 renderView=function(){
  if(!state)return;
+ if(viewName==='economy')return window.DOMINION_ECONOMY_RENDER();
  if(viewName==='dip')return renderDiplomacy();
  if(viewName==='res')return renderResearch();
  if(viewName==='news')return renderNews();
@@ -143,7 +144,7 @@ const baseSetView=setView;
 setView=function(view){
  baseSetView(view);
  if(view==='dip'){diplomacyData=null;send({type:'diplomacy_state'});}
- if(state&&['dip','res','news','council','cities','life','chronicle'].includes(view))renderView();
+ if(state&&['dip','res','news','council','cities','life','chronicle','economy'].includes(view))renderView();
 };
 window.setView=setView;
 const baseRenderSel=renderSel;
@@ -172,7 +173,7 @@ onMsg=function(message){
  }
  if(message.type==='state'&&state){
   renderRoyal();
-  if(['dip','res','news','council','cities','life','chronicle'].includes(viewName))renderView();
+  if(['dip','res','news','council','cities','life','chronicle','economy'].includes(viewName))renderView();
  }
  if(message.type==='world'&&selected!==null)renderSel();
 };
