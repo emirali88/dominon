@@ -1,6 +1,6 @@
 const express=require('express'),http=require('http'),{WebSocketServer}=require('ws'),bcrypt=require('bcryptjs'),crypto=require('crypto'),path=require('path');
 const db=require('./db'),{generate}=require('./worldgen'),G=require('./game');
-const PORT=process.env.PORT||3000,RES=['gold','food','wood','stone','iron'];
+const PORT=Number(process.env.PORT)||3000,HOST=process.env.HOST||'0.0.0.0',RES=['gold','food','wood','stone','iron'];
 // ---- world bootstrap (generated once, persisted) ----
 let m=db.prepare("SELECT v FROM meta WHERE k='world'").get(),world;
 if(m)world=JSON.parse(m.v);else{world=generate(Number(process.env.WORLD_SEED)||1337);
@@ -9,6 +9,75 @@ if(m)world=JSON.parse(m.v);else{world=generate(Number(process.env.WORLD_SEED)||1
 const cell=id=>world.cells[id];
 // ---- helpers ----
 const now=()=>Date.now(),rate=new Map();
+
+const SEASONS=[
+{id:'spring',name:'İlkbahar',icon:'🌱',effect:'Yiyecek +%15',description:'Doğa canlanıyor.',mult:{food:1.15}},
+{id:'summer',name:'Yaz',icon:'☀️',effect:'Yiyecek +%8 · Altın +%3',description:'Uzun günler ve canlı pazarlar.',mult:{food:1.08,gold:1.03}},
+{id:'autumn',name:'Sonbahar',icon:'🍂',effect:'Yiyecek +%20 · Odun +%8',description:'Hasat zamanı.',mult:{food:1.20,wood:1.08}},
+{id:'winter',name:'Kış',icon:'❄️',effect:'Yiyecek −%18 · Odun +%12',description:'Zorlu kış koşulları.',mult:{food:.82,wood:1.12}}
+];
+const WEATHERS=[
+{id:'clear',name:'Açık hava',icon:'🌤️',effect:'Ek etki yok',description:'Sakin hava.',mult:{}},
+{id:'rain',name:'Yağmur',icon:'🌧️',effect:'Yiyecek +%8',description:'Yağmur tarlaları besliyor.',mult:{food:1.08}},
+{id:'fog',name:'Sis',icon:'🌫️',effect:'Altın −%3',description:'Ticaret yavaşlıyor.',mult:{gold:.97}},
+{id:'snow',name:'Kar yağışı',icon:'🌨️',effect:'Yiyecek −%10',description:'Soğuk hava etkisini gösteriyor.',mult:{food:.90}},
+{id:'storm',name:'Fırtına',icon:'⛈️',effect:'Tüm üretim −%5',description:'Fırtına üretimi zorluyor.',mult:{gold:.95,food:.95,wood:.95,stone:.95,iron:.95}}
+];
+const WORLD_EVENTS=[
+{id:'festival',name:'Kraliyet Festivali',icon:'🎉',effect:'Altın +%12',description:'Şehirlerde kutlama ve pazar hareketliliği.',mult:{gold:1.12}},
+{id:'harvest',name:'Büyük Hasat',icon:'🌾',effect:'Yiyecek +%20',description:'Bereketli hasat bütün krallıklara ulaşıyor.',mult:{food:1.20}},
+{id:'tradefair',name:'Büyük Ticaret Fuarı',icon:'🛒',effect:'Altın +%15',description:'Uzak diyarlardan tüccarlar geliyor.',mult:{gold:1.15}},
+{id:'drought',name:'Kuraklık',icon:'🏜️',effect:'Yiyecek −%18',description:'Yağış azlığı tarımı zorluyor.',mult:{food:.82}}
+];
+function worldStatus(){
+ const t=now();let row=db.prepare('SELECT * FROM world_cycle WHERE id=1').get();
+ if(!row){db.prepare('INSERT INTO world_cycle(id,season_index,weather_index,event_index,season_started_at,weather_started_at,event_started_at) VALUES(1,0,0,?,?,?,?)').run(t,t,t);row=db.prepare('SELECT * FROM world_cycle WHERE id=1').get();}
+ const sm=Math.max(60000,Number(process.env.DOMINION_SEASON_MS)||900000),wm=Math.max(30000,Number(process.env.DOMINION_WEATHER_MS)||240000),em=Math.max(60000,Number(process.env.DOMINION_EVENT_MS)||720000);
+ let si=row.season_index,wi=row.weather_index,ei=row.event_index,ss=row.season_started_at,ws=row.weather_started_at,es=row.event_started_at;
+ if(t-ss>=sm){const n=Math.floor((t-ss)/sm);si=(si+n)%SEASONS.length;ss+=n*sm;addRoyalMessage(null,null,'world','Dünyada mevsim değişti: '+SEASONS[si].name+'.');}
+ if(t-ws>=wm){const n=Math.floor((t-ws)/wm);wi=(wi+n)%WEATHERS.length;ws+=n*wm;addRoyalMessage(null,null,'world','Hava değişti: '+WEATHERS[wi].name+'.');}
+ if(t-es>=em){const n=Math.floor((t-es)/em);ei=(ei+n)%WORLD_EVENTS.length;es+=n*em;addRoyalMessage(null,null,'world','Yeni dünya olayı: '+WORLD_EVENTS[ei].name+'.');}
+ if(si!==row.season_index||wi!==row.weather_index||ei!==row.event_index||ss!==row.season_started_at||ws!==row.weather_started_at||es!==row.event_started_at)
+  db.prepare('UPDATE world_cycle SET season_index=?,weather_index=?,event_index=?,season_started_at=?,weather_started_at=?,event_started_at=? WHERE id=1').run(si,wi,ei,ss,ws,es);
+ return {season:SEASONS[si],weather:WEATHERS[wi],event:WORLD_EVENTS[ei],nextSeasonAt:ss+sm,nextWeatherAt:ws+wm,nextEventAt:es+em};
+}
+function applyWorldModifiers(p){const w=worldStatus();for(const r of RES)p[r]*=(w.season.mult[r]||1)*(w.weather.mult[r]||1)*(w.event.mult[r]||1);return p;}
+const DAILY_QUESTS=[
+{key:'expand',title:'Yeni Ufuklar',description:'En az iki bölgeyi yönet.',metric:'territories',goal:2,gold:160,food:100,icon:'🧭'},
+{key:'builder',title:'Şehir Kurucusu',description:'Toplam bir bina seviyesi geliştir.',metric:'buildings',goal:1,gold:120,food:0,icon:'🏗️'},
+{key:'scholar',title:'Bilgi Işığı',description:'Bir teknoloji araştırmasını tamamla.',metric:'research',goal:1,gold:200,food:0,icon:'📖'}
+];
+const ACHIEVEMENTS=[
+{key:'founder',title:'İlk Adım',description:'Kendi krallığını kur.',icon:'🏛️'},
+{key:'expander',title:'Yeni Ufuklar',description:'En az beş bölgeyi yönet.',icon:'🗺️'},
+{key:'architect',title:'Usta Mimar',description:'Beş bina seviyesi geliştir.',icon:'🏗️'},
+{key:'scholar',title:'Bilginin Koruyucusu',description:'Üç teknoloji araştırmasını tamamla.',icon:'📚'},
+{key:'diplomat',title:'Barış Elçisi',description:'Bir krallıkla ittifak veya ticaret kur.',icon:'🤝'},
+{key:'metropolis',title:'Canlı Şehirler',description:'Toplam nüfusu 3.000 üzerine çıkar.',icon:'🏙️'}
+];
+function syncDailyQuests(kid){
+ const day=new Date(now()).toISOString().slice(0,10),vals={
+ territories:db.prepare('SELECT COUNT(*) n FROM territories WHERE owner_id=?').get(kid).n,
+ buildings:db.prepare('SELECT COALESCE(SUM(b.level),0) n FROM buildings b JOIN territories t ON t.id=b.territory_id WHERE t.owner_id=?').get(kid).n,
+ research:db.prepare('SELECT COUNT(*) n FROM research WHERE kingdom_id=?').get(kid).n};
+ for(const q of DAILY_QUESTS){
+  db.prepare('INSERT OR IGNORE INTO daily_quests(kingdom_id,quest_day,quest_key,progress,goal,reward_gold,reward_food) VALUES(?,?,?,0,?,?,?)').run(kid,day,q.key,q.goal,q.gold,q.food);
+  db.prepare('UPDATE daily_quests SET progress=MIN(goal,?) WHERE kingdom_id=? AND quest_day=? AND quest_key=?').run(vals[q.metric],kid,day,q.key);
+ }
+ return db.prepare('SELECT quest_key,title,description,progress,goal,reward_gold,reward_food,claimed_at FROM daily_quests WHERE kingdom_id=? AND quest_day=? ORDER BY quest_key').all(kid,day).map(x=>({...x,icon:DAILY_QUESTS.find(q=>q.key===x.quest_key)?.icon||'⭐'}));
+}
+function syncAchievements(kid){
+ const ids=owned(kid),buildings=db.prepare('SELECT COALESCE(SUM(b.level),0) n FROM buildings b JOIN territories t ON t.id=b.territory_id WHERE t.owner_id=?').get(kid).n;
+ const research=db.prepare('SELECT COUNT(*) n FROM research WHERE kingdom_id=?').get(kid).n;
+ const diplomacy=db.prepare("SELECT COUNT(*) n FROM diplomacy WHERE (kingdom_a=? OR kingdom_b=?) AND status IN ('allied','trade')").get(kid,kid).n;
+ const pop=ids.reduce((sum,id)=>sum+(cell(id)?.pop||0),0);
+ const cond={founder:ids.length>0,expander:ids.length>=5,architect:buildings>=5,scholar:research>=3,diplomat:diplomacy>0,metropolis:pop>=3000};
+ for(const a of ACHIEVEMENTS)if(cond[a.key])db.prepare('INSERT OR IGNORE INTO achievement_unlocks(kingdom_id,achievement_key,unlocked_at) VALUES(?,?,?)').run(kid,a.key,now());
+ const got=new Map(db.prepare('SELECT achievement_key,unlocked_at FROM achievement_unlocks WHERE kingdom_id=?').all(kid).map(x=>[x.achievement_key,x.unlocked_at]));
+ return ACHIEVEMENTS.map(a=>({...a,unlocked:got.has(a.key),unlocked_at:got.get(a.key)||null}));
+}
+function getChronicle(kid){return db.prepare('SELECT id,ts,action,detail FROM audit WHERE kingdom_id=? ORDER BY ts DESC LIMIT 30').all(kid);}
+
 function limited(key,max,ms){const t=now(),a=(rate.get(key)||[]).filter(x=>t-x<ms);a.push(t);rate.set(key,a);return a.length>max;}
 const owned=kid=>db.prepare('SELECT id FROM territories WHERE owner_id=?').all(kid).map(r=>r.id);
 function perHour(kid){const p={gold:0,food:0,wood:0,stone:0,iron:0};
@@ -21,6 +90,7 @@ function perHour(kid){const p={gold:0,food:0,wood:0,stone:0,iron:0};
   if(tech.has('steam'))for(const r of RES)p[r]*=1.1;
   if(tech.has('railways'))for(const r of RES)p[r]*=1.15;
   if(tech.has('electricity')){p.gold*=1.2;p.food*=1.2;}
+  applyWorldModifiers(p);
   const trade=db.prepare("SELECT COUNT(*) n FROM diplomacy WHERE status='trade' AND (kingdom_a=? OR kingdom_b=?) AND trade_until>?").get(kid,kid,now()).n;
   if(trade)p.gold*=1+Math.min(.20,trade*.05);
   const tax=db.prepare('SELECT tax_rate FROM kingdoms WHERE id=?').get(kid),population=owned(kid).reduce((sum,id)=>sum+cell(id).pop,0);
@@ -82,8 +152,8 @@ function seedAiKingdoms(){
 if(process.env.DOMINION_TESTING!=='1')seedAiKingdoms();
 function pushDiplomacy(ws){
   const mine=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);if(!mine)return;
-  const others=db.prepare('SELECT * FROM kingdoms WHERE id<>? ORDER BY is_ai DESC,name').all(mine.id).map(k=>{
-    const r=relationOf(mine.id,k.id);return{...pub(k),relation:r.relation,status:r.status,trade_until:r.trade_until};
+  const others=db.prepare('SELECT k.*,u.username ruler_username,u.display_name ruler_display FROM kingdoms k JOIN users u ON u.id=k.user_id WHERE k.id<>? ORDER BY k.is_ai DESC,k.name').all(mine.id).map(k=>{
+    const r=relationOf(mine.id,k.id);return{...pub(k),ruler_name:k.ruler_display||k.ruler_username,relation:r.relation,status:r.status,trade_until:r.trade_until};
   });
   const offers=db.prepare("SELECT o.*,k.name from_name,k.tag from_tag,k.is_ai from_ai FROM diplomacy_offers o JOIN kingdoms k ON k.id=o.from_id WHERE o.to_id=? AND o.status='pending' AND o.expires_at>? ORDER BY o.created_at DESC").all(mine.id,now());
   send(ws,{type:'diplomacy_state',kingdoms:others,offers});
@@ -92,6 +162,7 @@ function pushDiplomacy(ws){
 // ---- http ----
 const app=express();app.use(require('compression')());app.use(express.json({limit:'10kb'}));
 app.use(express.static(path.join(__dirname,'..','public'),{maxAge:0,etag:true}));
+app.get('/health',(_req,res)=>{try{db.prepare('SELECT 1 AS ok').get();res.status(200).json({ok:true,uptime:Math.floor(process.uptime()),timestamp:now()});}catch(e){console.error('health check failed',e);res.status(503).json({ok:false});}});
 const cookie=(req,n)=>(req.headers.cookie||'').split(';').map(s=>s.trim().split('=')).find(a=>a[0]===n)?.[1];
 function userFrom(req){const t=cookie(req,'sid');if(!t)return null;
   return db.prepare('SELECT u.id,u.username,u.display_name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires_at>?').get(t,now());}
@@ -142,10 +213,11 @@ const online=()=>[...new Set([...wss.clients].map(c=>c.user.id))].length;
 function kState(ws){const k=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);if(!k)return null;
   const t=tick(k.id);ws.kid=k.id;
   const royalMessages=db.prepare('SELECT m.id,m.category,m.text,m.ts,k.name speaker,k.tag speaker_tag,k.is_ai speaker_ai FROM royal_messages m LEFT JOIN kingdoms k ON k.id=m.from_kingdom_id WHERE m.to_kingdom_id IS NULL OR m.to_kingdom_id=? ORDER BY m.ts DESC LIMIT 30').all(k.id);
-  return{kingdom:pub(t),res:Object.fromEntries(RES.map(r=>[r,Math.floor(t[r])])),perHour:t.perHour,cap:t.cap,territories:owned(k.id),royalMessages,...G.snapshot(k.id),income:income(k.id),now:now()};}
+  return{kingdom:pub(t),res:Object.fromEntries(RES.map(r=>[r,Math.floor(t[r])])),perHour:t.perHour,cap:t.cap,territories:owned(k.id),royalMessages,worldStatus:worldStatus(),quests:syncDailyQuests(k.id),achievements:syncAchievements(k.id),chronicle:getChronicle(k.id),...G.snapshot(k.id),income:income(k.id),now:now()};}
 function pushState(ws){const s=kState(ws);send(ws,{type:'state',state:s});}
 const CONQUEST_COST={gold:150,food:100,wood:50,stone:0,iron:0},COOLDOWN=3000;
 wss.on('connection',ws=>{
+  ws.isAlive=true;ws.on('pong',()=>{ws.isAlive=true;});
   ws.on('error',()=>{});
   const init=()=>{send(ws,{type:'defs',buildings:G.BUILDINGS,units:G.UNITS,technologies:G.TECHS});pushState(ws);pushDiplomacy(ws);send(ws,{type:'world',kingdoms:kingdoms(),ownership:ownership(),online:online()});
     send(ws,{type:'chat_history',msgs:db.prepare('SELECT name,text,ts FROM chat ORDER BY id DESC LIMIT 50').all().reverse()});};
@@ -174,7 +246,7 @@ function handle(ws,m){
       if(near.some(n=>db.prepare('SELECT owner_id FROM territories WHERE id=?').get(n)?.owner_id))throw new Error('near');
       const kid=db.prepare('INSERT INTO kingdoms(user_id,name,tag,color1,color2,pattern,emblem,capital_id,gold,food,wood,stone,iron,last_tick,created_at,motto) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
         .run(ws.user.id,name,tag.toUpperCase(),color1,color2,pattern,emblem,territory,1000,800,500,300,200,now(),now(),motto).lastInsertRowid;
-      db.prepare('UPDATE territories SET owner_id=?,captured_at=? WHERE id=?').run(kid,now(),territory);return kid;});
+      db.prepare('UPDATE territories SET owner_id=?,captured_at=? WHERE id=?').run(kid,now(),territory);G.audit(kid,'found_kingdom',{name,territory});return kid;});
     try{tx();}catch(e){return send(ws,{type:'error',error:e.message==='taken'?'Bu bölge zaten sahipli.':e.message==='near'?'Başka bir krallığa çok yakın.':'Hata.'});}
     const playerKingdom=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);
     const ai=db.prepare('SELECT id FROM kingdoms WHERE is_ai=1 ORDER BY RANDOM() LIMIT 1').get();
@@ -209,6 +281,22 @@ function handle(ws,m){
       stats:{territories:ids.length,pop:ids.reduce((a,i)=>a+cell(i).pop,0),units:db.prepare('SELECT COALESCE(SUM(count),0) n FROM units WHERE kingdom_id=?').get(k.id).n,online:[...wss.clients].some(c=>c.user.id===k.user_id)}}});}
   if(!ws.kid&&!db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id))return send(ws,{type:'error',error:'Önce krallık kur.'});
   if(m.type==='sync')return pushState(ws);
+  if(m.type==='claim_quest'){
+    const mine=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);if(!mine)return send(ws,{type:'error',error:'Önce krallık kur.'});
+    const day=new Date(now()).toISOString().slice(0,10);syncDailyQuests(mine.id);
+    const result=db.transaction(()=>{
+      const q=db.prepare('SELECT * FROM daily_quests WHERE kingdom_id=? AND quest_day=? AND quest_key=?').get(mine.id,day,String(m.quest_key||''));
+      if(!q)return 'Görev bulunamadı.';
+      if(q.claimed_at)return 'Ödül zaten alındı.';
+      if(q.progress<q.goal)return 'Görev henüz tamamlanmadı.';
+      const changed=db.prepare('UPDATE daily_quests SET claimed_at=? WHERE kingdom_id=? AND quest_day=? AND quest_key=? AND claimed_at IS NULL').run(now(),mine.id,day,q.quest_key);
+      if(!changed.changes)return 'Ödül zaten alındı.';
+      db.prepare('UPDATE kingdoms SET gold=gold+?,food=food+? WHERE id=?').run(q.reward_gold,q.reward_food,mine.id);
+      G.audit(mine.id,'quest_claim',{quest:q.quest_key,gold:q.reward_gold,food:q.reward_food});return null;
+    })();
+    if(result)return send(ws,{type:'error',error:result});
+    addRoyalMessage(null,mine.id,'council','Günlük görev tamamlandı. Ödül hazinene eklendi.');return pushState(ws);
+  }
   if(m.type==='set_tax'){
     const mine=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id),rate=Number(m.rate);
     if(!mine)return send(ws,{type:'error',error:'Önce krallık kur.'});
@@ -341,12 +429,13 @@ function handle(ws,m){
       if(!c.nb.some(n=>cell(n).land&&db.prepare('SELECT 1 FROM territories WHERE id=? AND owner_id=?').get(n,t.id)))return'Sadece sınırındaki bölgeleri alabilirsin.';
       for(const r of RES)if(t[r]<CONQUEST_COST[r])return'Yetersiz kaynak.';
       db.prepare('UPDATE kingdoms SET gold=gold-?,food=food-?,wood=wood-?,last_action=? WHERE id=?').run(CONQUEST_COST.gold,CONQUEST_COST.food,CONQUEST_COST.wood,now(),t.id);
-      db.prepare('UPDATE territories SET owner_id=?,captured_at=? WHERE id=?').run(t.id,now(),id);return null;})();
+      db.prepare('UPDATE territories SET owner_id=?,captured_at=? WHERE id=?').run(t.id,now(),id);G.audit(t.id,'expand',{territory:id,name:c.name});return null;})();
     if(res)return send(ws,{type:'error',error:res});
     pushState(ws);return bcast({type:'ownership',changes:[{id,owner_id:ws.kid}]});}
 }
 
 function worldPulse(){
+  worldStatus();
   const players=db.prepare('SELECT * FROM kingdoms WHERE is_ai=0').all();
   const ais=db.prepare('SELECT * FROM kingdoms WHERE is_ai=1').all();
   for(const player of players)for(const ai of ais){
@@ -395,7 +484,20 @@ function worldPulse(){
   for(const ws of wss.clients)if(ws.kid)pushState(ws);
 }
 
-setInterval(()=>wss.clients.forEach(ws=>ws.kid&&pushState(ws)),15000);
-if(process.env.DOMINION_TESTING!=='1')setInterval(worldPulse,45000);
-server.listen(PORT,()=>console.log('DOMINION http://localhost:'+PORT));
-module.exports={server};
+const stateTimer=setInterval(()=>wss.clients.forEach(ws=>ws.kid&&pushState(ws)),15000);
+const worldTimer=process.env.DOMINION_TESTING!=='1'?setInterval(worldPulse,45000):null;
+const heartbeatTimer=setInterval(()=>{for(const ws of wss.clients){if(ws.isAlive===false){ws.terminate();continue;}ws.isAlive=false;try{ws.ping();}catch{ws.terminate();}}},25000);
+[stateTimer,worldTimer,heartbeatTimer].filter(Boolean).forEach(t=>t&&t.unref&&t.unref());
+server.keepAliveTimeout=65000;server.headersTimeout=66000;server.on('error',err=>console.error('DOMINION server error:',err));
+let shuttingDown=false;
+function shutdown(signal){
+ if(shuttingDown)return;shuttingDown=true;console.log('DOMINION shutting down:',signal);
+ clearInterval(stateTimer);if(worldTimer)clearInterval(worldTimer);clearInterval(heartbeatTimer);
+ for(const ws of wss.clients){try{ws.close(1001,'Server restarting');}catch{ws.terminate();}}
+ const hardStop=setTimeout(()=>{for(const ws of wss.clients)ws.terminate();process.exit(0);},6000);hardStop.unref();
+ if(server.listening)server.close(()=>{clearTimeout(hardStop);process.exit(0);});else{clearTimeout(hardStop);process.exit(0);}
+}
+process.once('SIGTERM',()=>shutdown('SIGTERM'));process.once('SIGINT',()=>shutdown('SIGINT'));
+process.on('unhandledRejection',err=>console.error('Unhandled rejection:',err));
+server.listen(PORT,HOST,()=>console.log('DOMINION http://'+HOST+':'+PORT+' (health: /health)'));
+module.exports={server,shutdown};
