@@ -31,7 +31,7 @@ const WORLD_EVENTS=[
 ];
 function worldStatus(){
  const t=now();let row=db.prepare('SELECT * FROM world_cycle WHERE id=1').get();
- if(!row){db.prepare('INSERT INTO world_cycle(id,season_index,weather_index,event_index,season_started_at,weather_started_at,event_started_at) VALUES(1,0,0,?,?,?,?)').run(t,t,t);row=db.prepare('SELECT * FROM world_cycle WHERE id=1').get();}
+ if(!row){db.prepare('INSERT INTO world_cycle(id,season_index,weather_index,event_index,season_started_at,weather_started_at,event_started_at) VALUES(1,0,0,0,?,?,?)').run(t,t,t);row=db.prepare('SELECT * FROM world_cycle WHERE id=1').get();}
  const sm=Math.max(60000,Number(process.env.DOMINION_SEASON_MS)||900000),wm=Math.max(30000,Number(process.env.DOMINION_WEATHER_MS)||240000),em=Math.max(60000,Number(process.env.DOMINION_EVENT_MS)||720000);
  let si=row.season_index,wi=row.weather_index,ei=row.event_index,ss=row.season_started_at,ws=row.weather_started_at,es=row.event_started_at;
  if(t-ss>=sm){const n=Math.floor((t-ss)/sm);si=(si+n)%SEASONS.length;ss+=n*sm;addRoyalMessage(null,null,'world','Dünyada mevsim değişti: '+SEASONS[si].name+'.');}
