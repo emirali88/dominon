@@ -3,7 +3,7 @@ const WebSocket=require('ws'),path=require('path'),os=require('os'),fs=require('
 // Self-contained: starts its own server on port 3917 with a temporary database and fast build times (works on Windows too).
 const base=process.env.TEST_URL||'http://localhost:3917';let fails=0,child=null;
 const tmp=path.join(os.tmpdir(),'dominion-test-'+Date.now()+'.db');
-const startServer=()=>process.env.TEST_URL?Promise.resolve():new Promise(res=>{child=spawn(process.execPath,[path.join(__dirname,'..','server','index.js')],{env:{...process.env,PORT:'3917',DB_FILE:tmp,DOMINION_SPEED:'20',DOMINION_TESTING:'1'},stdio:['ignore','pipe','inherit']});
+const startServer=()=>process.env.TEST_URL?Promise.resolve():new Promise(res=>{child=spawn(process.execPath,[path.join(__dirname,'server','index.js')],{env:{...process.env,PORT:'3917',DB_FILE:tmp,DOMINION_SPEED:'20',DOMINION_TESTING:'1'},stdio:['ignore','pipe','inherit']});
   child.stdout.on('data',d=>/DOMINION http/.test(d)&&res());});
 const done=c=>{if(child)child.kill();for(const f of [tmp,tmp+'-wal',tmp+'-shm'])try{fs.unlinkSync(f)}catch{}process.exit(c);};
 const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fails++;};
