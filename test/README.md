@@ -1,43 +1,68 @@
-# DOMINION — Aşama 1
+# DOMINION — Living World & School Fair Edition
 
-## Kurulum (Windows PowerShell)
-    cd dominion
-    npm install        # veya .\install.ps1  (Node 22.13+ gerekir; Visual Studio GEREKMEZ)
-    npm start          # http://localhost:3000  (PORT, DB_FILE, WORLD_SEED env ile değişir)
-    npm test           # kendi test sunucusunu başlatır (geçici veritabanı): hesaplar, krallıklar, fetih, inşaat, asker eğitimi, sohbet, kalıcılık
+DOMINION is a browser-based real-time kingdom strategy project. It combines a procedural world map, kingdom management, diplomacy, research, growing settlements and a changing world.
 
-Veritabanı (Node'un yerleşik `node:sqlite` modülü, `data/dominion.db`; eski dosyalar aynen çalışır) ve dünya ilk açılışta otomatik oluşur; `migrations/` sürümlü şemadır.
+## Run locally (Windows PowerShell)
 
-## Çoklu oyuncu testi
-İki ayrı tarayıcı (veya gizli pencere) aç → `/` → Kayıt ol → krallığı kur → sınırındaki boş bölgeyi "Fethet". Diğer pencerede değişiklik anında görünür.
+Open PowerShell in this `test` folder:
 
-## Mimari
-- `server/worldgen.js`: tohumlu prosedürel dünya (Voronoi + gürültü). `server/index.js`: HTTP + WebSocket, sunucu-otoriter mantık. `server/db.js`: göçler.
-- bcrypt şifreler, HttpOnly cookie oturum, girdi doğrulama, hız sınırı, kayıt/fetih işlemleri SQLite transaction içinde.
-- `public/`: Canvas harita istemcisi (sadece gösterir, sahiplik kararı vermez).
+```powershell
+npm install
+npm test
+npm start
+```
 
-## Aşama 2 (eklendi)
-Bina inşaatı (10 bina türü, seviye, maliyet, süre, 3'lü kuyruk; üretim/depo/sur etkileri), asker eğitimi (4 birim, kuyruk, bakım gideri), garnizonlar, çevrimdışı ilerleme (kaynaklar ve kuyruklar sunucuda zamana göre hesaplanır), işlem denetim kaydı (`audit` tablosu). Göç: `migrations/002_buildings_units.sql`.
+Then open http://localhost:3000. Node.js 22.13 or newer is required.
 
-## Görsel yenileme
-Yeni harita motoru (`public/maprender.js`): çoklu kıta/ada, derinlik renkli okyanus, kıyı parıltısı, nehirler, dağ/orman/çöl/kar çizimleri, kıta kenarlıkları, minimap, düzgün zoom/kaydırma, harita modları (siyasi, arazi, kaynak, askeri). SVG ikonlar, Cinzel + Alegreya Sans tipografi (Google Fonts, internet gerekir; yoksa Georgia/Segoe UI), yükleme ekranı, bayrak editörü (8 desen, 8 vektör arma), Krallık/Ordu/Sıralama panelleri.
-Not: Yeni dünya üretimi yalnızca YENİ veritabanlarında geçerlidir; mevcut `data/dominion.db` kendi dünyasını korur. Yeni haritayı görmek için `data` klasörünü silin (hesaplar sıfırlanır).
+The world and player accounts are stored in `data/dominion.db`. Database migrations run automatically. Existing player and world data are preserved; do not delete the `data` folder unless you intentionally want a fresh world.
 
-## Faz 3 (eklendi)
-- **Giriş ekranı yok:** ilk ziyarette otomatik hesap açılır (çerez, 1 yıl). Başka tarayıcıda devam için Ayarlar > Hesap > kurtarma kodu.
-- **Ayarlar:** oyuncu adı, biyografi, profil resmi; krallık adı/kısaltma/söz, krallık resmi, bayrak (renk, desen, arma). Resimler tarayıcıda küçültülür, sunucuda doğrulanır (png/jpeg/webp, ≤ 60 KB).
-- **Profil kartı:** haritada bir krallığın bayrağına veya sıralamada bir satıra tıkla.
-- **Harita:** organik kıyılar ve sınırlar, yumuşak biyom geçişleri, evler, malikaneler (nüfusu yüksek bölgeler), kale (başkent), yollar, hareketli bulutlar. Göç: `migrations/004_profiles.sql`.
+## School fair presentation
 
-## Durum
-Çalışan: kayıt/giriş, harita (zoom/pan/seçim), siyasi/arazi modu, krallık + bayrak editörü, sunucuda sahiplik, kaynak üretimi, komşu bölge fethi, gerçek zamanlı sohbet, yeniden bağlanma.
-Henüz YOK: ordu hareketi/komutanlar, kömür-at-lüks mal, vergi/nüfus/halk memnuniyeti, diplomasi/ittifak/ticaret/özel mesaj (sonraki), 3D savaş (4), araştırma/olaylar/sıralama (5), ses, kaynak/askeri/diplomatik harita modları, deploy rehberi, yük testi.
+Once your kingdom is open, press **SUNUM** in the top bar. The six-slide presentation explains the project, live world, kingdom, AI rulers and strategy systems. Use the arrow buttons or ← / → keys. Press Esc to exit. The presentation reads live game statistics from the current session.
 
-## DOMINION — Living World update
-- Four persistent AI-controlled kingdoms with distinct rulers and personalities.
-- Royal message feed, bottom dialogue panel, diplomacy, alliance/trade proposals and war declarations.
-- Server-side border combat and territory capture.
-- Research tree from medieval engineering to industrial and modern technologies, with production effects.
-- Royal council, adjustable taxation, news archive and classic parchment/wood strategy interface.
-- Run commands from this `test/` directory: `npm install`, `npm test`, then `npm start`.
-- Node.js 22.13 or newer is required. Existing world and player data are preserved; migration 005 is applied automatically.
+## New Living World systems
+
+- Seasons, changing weather and rotating global events alter resource production.
+- Daily kingdom quests have progress tracking and claimable rewards.
+- Permanent achievements unlock as the kingdom grows.
+- Kingdom chronicle records major management actions.
+- Settlement overview displays the player's owned territories and building development.
+- Four original in-game SVG ruler portraits appear on diplomacy and world screens.
+- An optional external RPG avatar gallery link is provided as a reference; its source files are not bundled into this repository.
+
+## Hosting and availability
+
+The server now binds to `0.0.0.0`, respects the host-provided `PORT`, exposes `/health`, sends WebSocket heartbeat pings, removes stale connections, reconnects clients with exponential backoff, and closes gracefully on SIGTERM/SIGINT.
+
+**Important:** code cannot prevent a hosting provider from intentionally sleeping or stopping a free instance. For a public school-fair demo that should remain online, choose a host plan that supports always-on services, WebSockets and persistent storage. Set `DB_FILE` to a file path on that persistent volume. A container restart policy does not override a provider's free-tier sleep policy.
+
+### Docker with persistent database
+
+From this `test` folder, with Docker installed:
+
+```powershell
+docker compose up -d --build
+```
+
+Open http://localhost:3000. The compose setup stores SQLite data in a named Docker volume and uses `restart: unless-stopped`. Check the container with:
+
+```powershell
+docker compose ps
+docker compose logs -f
+```
+
+### Hosting environment variables
+
+- `PORT`: supplied by many hosting platforms.
+- `HOST`: defaults to `0.0.0.0`.
+- `DB_FILE`: database file path; point this to persistent storage.
+- `WORLD_SEED`: optional seed used only when generating a new world.
+- `DOMINION_SEASON_MS`: season duration in milliseconds (default 900000).
+- `DOMINION_WEATHER_MS`: weather rotation in milliseconds (default 240000).
+- `DOMINION_EVENT_MS`: world event duration in milliseconds (default 720000).
+
+Before the fair, check `https://YOUR-HOST/health` from another device and test a second browser connection.
+
+## Project tests
+
+`npm test` starts an isolated test server with a temporary database and checks registration, ownership, building/recruitment, chat, profile persistence, live climate state, daily quest rewards, achievements, chronicle entries and the health endpoint. GitHub Actions runs syntax checks and the integration suite on pushes.
