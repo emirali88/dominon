@@ -195,3 +195,5 @@ button.danger{border-color:#8f4134;color:#e7a69a}
 .presentation-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:16px}.presentation-list article{padding:14px;border:1px solid #6b5131;background:#1e150c}.presentation-list b{color:#f0d49a;font:700 13px var(--fh)}.presentation-list p{font-size:13px;margin:6px 0}
 .presentation-foot{border-top:1px solid #745934;padding-top:16px}.presentation-foot span{color:#c6ad80;font:700 11px var(--fh)}.presentation-help{text-align:center;font-size:10px;color:#977e59;margin:10px 0 0}
 @media(max-width:760px){#climateBadge{display:none}.presentation-btn{padding:6px 7px;font-size:9px}.world-hero,.character-atlas{align-items:flex-start;flex-direction:column}.character-atlas img{max-width:100%;width:100%}.quest-card{flex-wrap:wrap}.presentation-shell{min-height:94vh}.presentation-slide{min-height:390px;padding:10px 0}.presentation-slide p{font-size:15px}}
+
+.portrait-note{display:inline-block;color:#b7d49a;font-size:11px;padding:5px 8px;border:1px solid #52643b;background:#182010}

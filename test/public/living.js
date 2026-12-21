@@ -115,7 +115,7 @@ function renderLife(){
  html+='</div><h3 class="subhead">Yapay zekâ hükümdarları</h3><div class="diplomacy-grid">';
  if(!cast.length)html+='<p class="hint">Hükümdarlar yükleniyor…</p>';
  cast.forEach(function(k){html+='<article class="king-card">'+rulerPortrait(k)+'<div class="king-info"><b>'+esc(k.name)+'</b><small>'+esc(k.ruler_name||'Hükümdar')+'</small><small>'+(personalityNames[k.personality]||'Hükümdar')+'</small></div></article>';});
- html+='</div><article class="character-atlas"><div><b>Fantezi karakter arşivi</b><p>50 portrelik ücretsiz RPG avatar koleksiyonunun önizlemesi ve lisansı.</p><a href="https://craftpix.net/freebies/free-rpg-fantasy-avatar-icons/" target="_blank" rel="noopener">Karakter koleksiyonunu incele</a></div><img loading="lazy" src="https://img.craftpix.net/2021/09/Free-RPG-Fantasy-Avatar-Icons2.jpg" alt="Fantezi karakter portreleri önizlemesi"></article>';
+ html+='</div><article class="character-atlas"><div><b>DOMINION hükümdar portreleri</b><p>Veyr, Solmere, Ashford ve Norhaven için oyunun içinde CSS ile çizilmiş özgün karakter tasarımları. Harici görsel dosyası gerekmez.</p><span class="portrait-note">Özgün yerel tasarım · dış görsel bağımlılığı yok</span></div></article>';
  panel.innerHTML=html;
  panel.querySelectorAll('[data-claim-quest]').forEach(function(b){b.onclick=function(){send({type:'claim_quest',quest_key:b.dataset.claimQuest});};});
 }
