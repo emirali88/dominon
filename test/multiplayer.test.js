@@ -3,8 +3,14 @@ const WebSocket=require('ws'),path=require('path'),os=require('os'),fs=require('
 // Self-contained: starts its own server on port 3917 with a temporary database and fast build times (works on Windows too).
 const base=process.env.TEST_URL||'http://localhost:3917';let fails=0,child=null;
 const tmp=path.join(os.tmpdir(),'dominion-test-'+Date.now()+'.db');
-const startServer=()=>process.env.TEST_URL?Promise.resolve():new Promise(res=>{child=spawn(process.execPath,[path.join(__dirname,'server','index.js')],{env:{...process.env,PORT:'3917',DB_FILE:tmp,DOMINION_SPEED:'20',DOMINION_TESTING:'1'},stdio:['ignore','pipe','inherit']});
-  child.stdout.on('data',d=>/DOMINION http/.test(d)&&res());});
+const startServer=()=>process.env.TEST_URL?Promise.resolve():new Promise((resolve,reject)=>{
+  child=spawn(process.execPath,[path.join(__dirname,'server','index.js')],{cwd:__dirname,env:{...process.env,PORT:'3917',HOST:'127.0.0.1',DB_FILE:tmp,DOMINION_SPEED:'20',DOMINION_TESTING:'1'},stdio:['ignore','pipe','inherit']});
+  let ready=false;
+  const timer=setTimeout(()=>{if(!ready)reject(new Error('Test server startup timed out.'));},12000);
+  child.once('error',err=>{clearTimeout(timer);reject(err);});
+  child.once('close',(code,signal)=>{if(!ready){clearTimeout(timer);reject(new Error('Test server exited before listening (code '+code+', signal '+signal+').'));}});
+  child.stdout.on('data',data=>{if(!ready&&/DOMINION http/.test(data.toString())){ready=true;clearTimeout(timer);resolve();}});
+});
 const done=c=>{if(child)child.kill();for(const f of [tmp,tmp+'-wal',tmp+'-shm'])try{fs.unlinkSync(f)}catch{}process.exit(c);};
 const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fails++;};
 async function reg(u){const r=await fetch(base+'/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:'password123'})});
