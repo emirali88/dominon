@@ -26,6 +26,7 @@ jobs:
           node --check server/worldgen.js
           node --check public/app.js
           node --check public/living.js
+          node --check public/economy.js
           node --check public/presentation.js
           node --check multiplayer.test.js
       - name: Integration tests

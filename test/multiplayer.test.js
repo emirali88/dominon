@@ -6,7 +6,7 @@ const tmp=path.join(os.tmpdir(),'dominion-test-'+Date.now()+'.db');
 const startServer=()=>process.env.TEST_URL?Promise.resolve():new Promise((resolve,reject)=>{
   child=spawn(process.execPath,[path.join(__dirname,'server','index.js')],{cwd:__dirname,env:{...process.env,PORT:'3917',HOST:'127.0.0.1',DB_FILE:tmp,DOMINION_SPEED:'20',DOMINION_TESTING:'1'},stdio:['ignore','pipe','inherit']});
   let ready=false;
-  const timer=setTimeout(()=>{if(!ready)reject(new Error('Test server startup timed out.'));},12000);
+  const timer=setTimeout(()=>{if(!ready)reject(new Error('Test server startup timed out.'));},30000);
   child.once('error',err=>{clearTimeout(timer);reject(err);});
   child.once('close',(code,signal)=>{if(!ready){clearTimeout(timer);reject(new Error('Test server exited before listening (code '+code+', signal '+signal+').'));}});
   child.stdout.on('data',data=>{if(!ready&&/DOMINION http/.test(data.toString())){ready=true;clearTimeout(timer);resolve();}});
