@@ -32,8 +32,8 @@
 <section><div class="lbl">Başlangıç bölgesi <span id="pick" class="hint">— haritadan seç</span></div><canvas id="cmap" width="760" height="460"></canvas>
 <button id="found" class="primary">Krallığı Kur</button><div id="cerr" class="err"></div></section></div></div></div>
 <div id="game" class="hidden">
-<header id="top"><div id="kbanner"><canvas id="kflag" width="44" height="30"></canvas><div><b id="kn">—</b><small id="kmotto"></small></div></div><span id="eraBadge" class="era-badge">ORTA ÇAĞ</span>
-<div id="res"></div><div class="grow"></div><span id="onl" class="onl"></span><div id="me" class="me" title="Ayarlar"></div><button class="ibtn" id="btnChat" title="Sohbet"><svg class="ic"><use href="#i-chat"/></svg><i id="badge" class="badge hidden"></i></button></header>
+<header id="top"><div id="kbanner"><canvas id="kflag" width="44" height="30"></canvas><div><b id="kn">—</b><small id="kmotto"></small></div></div><span id="eraBadge" class="era-badge">ORTA ÇAĞ</span><span id="climateBadge" class="climate-badge">🌱 İlkbahar</span>
+<div id="res"></div><div class="grow"></div><span id="onl" class="onl"></span><div id="me" class="me" title="Ayarlar"></div><button class="presentation-btn" id="presentationBtn" title="Fuar sunum modunu aç">SUNUM</button><button class="ibtn" id="btnChat" title="Sohbet"><svg class="ic"><use href="#i-chat"/></svg><i id="badge" class="badge hidden"></i></button></header>
 <nav id="rail"></nav>
 <main><canvas id="map"></canvas><canvas id="fx"></canvas><canvas id="mini" width="220" height="132"></canvas>
 <div id="modes"></div><div id="tip" class="hidden"></div>
@@ -54,4 +54,12 @@
 <section id="chatbox" class="panel hidden"><div id="chat"></div><input id="ci" placeholder="Mesaj yaz…" maxlength="200"></section></main>
 <aside id="side"><div id="sel"><p class="hint pad">Haritada bir bölgeye tıkla.</p></div></aside></div>
 <div id="modal" class="hidden"></div><div id="toast"></div><div id="fatal" class="hidden"></div>
-<script src="maprender.js"></script><script src="app.js"></script><script src="living.js"></script></body></html>
+<section id="presentation" class="hidden" aria-hidden="true">
+ <div class="presentation-shell">
+  <header class="presentation-head"><div><small>OKUL FUARI · CANLI DEMO</small><b>DOMINION</b></div><button id="presentationExit">Sunumdan çık ✕</button></header>
+  <main id="presentationSlide" class="presentation-slide"></main>
+  <footer class="presentation-foot"><button id="presentationPrev">← Önceki</button><span id="presentationCount">1 / 6</span><button id="presentationNext">Sonraki →</button></footer>
+  <p class="presentation-help">Klavye: ← → · Çıkış: ESC</p>
+ </div>
+</section>
+<script src="maprender.js"></script><script src="app.js"></script><script src="living.js"></script><script src="presentation.js"></script></body></html>
