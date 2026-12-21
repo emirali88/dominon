@@ -39,8 +39,21 @@ async function boot(){show('loading');prog(10,'Oturum açılıyor…');
       const mapImage=new Image();mapImage.src='/assets/world-map.png.png';await new Promise((resolve,reject)=>{mapImage.onload=resolve;mapImage.onerror=()=>reject(new Error('Ana harita görseli yüklenemedi: '+mapImage.src));});stat=document.createElement('canvas');stat.width=world.W*1.5;stat.height=world.H*1.5;const mapCtx=stat.getContext('2d');mapCtx.imageSmoothingEnabled=true;mapCtx.imageSmoothingQuality='high';mapCtx.drawImage(mapImage,0,0,stat.width,stat.height);edges=MR.buildEdges(cells);}
     prog(95,'Krallığa bağlanılıyor…');connect(r.hasKingdom);}
   catch(x){fatal('Sunucuya ulaşılamadı. PowerShell\'de "npm start" çalışıyor mu? ('+x.message+')');}}
-function connect(has){setTimeout(()=>{if(!gotState)fatal('Sunucudan krallık bilgisi gelmedi. Sunucu penceresinde hata var mı? Sayfayı Ctrl+F5 ile yenile.');},9000);ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
-  ws.onmessage=e=>onMsg(JSON.parse(e.data));ws.onclose=()=>{if(state||!$('#game').classList.contains('hidden'))toast('Bağlantı koptu, yeniden bağlanılıyor…');setTimeout(()=>connect(true),2000);};}
+let reconnectDelay=1200,reconnectTimer=null;
+function connect(has){
+ if(ws&&(ws.readyState===WebSocket.CONNECTING||ws.readyState===WebSocket.OPEN))return;
+ const socket=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);ws=socket;
+ const waitTimer=setTimeout(()=>{if(socket.readyState!==WebSocket.OPEN&&!gotState)toast('Sunucu yanıt vermiyor; yeniden deneniyor.');},12000);
+ socket.onopen=()=>{clearTimeout(waitTimer);reconnectDelay=1200;};
+ socket.onmessage=e=>{try{onMsg(JSON.parse(e.data));}catch(err){console.error('Geçersiz sunucu mesajı',err);}};
+ socket.onerror=()=>{};
+ socket.onclose=()=>{
+  clearTimeout(waitTimer);
+  if(state||!$('#game').classList.contains('hidden'))toast('Bağlantı koptu, yeniden bağlanılıyor…');
+  clearTimeout(reconnectTimer);const delay=reconnectDelay;reconnectDelay=Math.min(30000,Math.round(reconnectDelay*1.7));
+  reconnectTimer=setTimeout(()=>connect(true),delay);
+ };
+}
 const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
 let roadPath=null;
 function recalcOwners(){borderPaths=new Map();roadPath=new Path2D();
