@@ -61,8 +61,8 @@ function syncDailyQuests(kid){
  buildings:db.prepare('SELECT COALESCE(SUM(b.level),0) n FROM buildings b JOIN territories t ON t.id=b.territory_id WHERE t.owner_id=?').get(kid).n,
  research:db.prepare('SELECT COUNT(*) n FROM research WHERE kingdom_id=?').get(kid).n};
  for(const q of DAILY_QUESTS){
-  db.prepare('INSERT OR IGNORE INTO daily_quests(kingdom_id,quest_day,quest_key,progress,goal,reward_gold,reward_food) VALUES(?,?,?,0,?,?,?)').run(kid,day,q.key,q.goal,q.gold,q.food);
-  db.prepare('UPDATE daily_quests SET progress=MIN(goal,?) WHERE kingdom_id=? AND quest_day=? AND quest_key=?').run(vals[q.metric],kid,day,q.key);
+  db.prepare('INSERT OR IGNORE INTO daily_quests(kingdom_id,quest_day,quest_key,title,description,progress,goal,reward_gold,reward_food) VALUES(?,?,?,?,?,0,?,?,?)').run(kid,day,q.key,q.title,q.description,q.goal,q.gold,q.food);
+  db.prepare('UPDATE daily_quests SET title=?,description=?,progress=MIN(goal,?) WHERE kingdom_id=? AND quest_day=? AND quest_key=?').run(q.title,q.description,vals[q.metric],kid,day,q.key);
  }
  return db.prepare('SELECT quest_key,title,description,progress,goal,reward_gold,reward_food,claimed_at FROM daily_quests WHERE kingdom_id=? AND quest_day=? ORDER BY quest_key').all(kid,day).map(x=>({...x,icon:DAILY_QUESTS.find(q=>q.key===x.quest_key)?.icon||'⭐'}));
 }
