@@ -9,7 +9,7 @@ const startServer=()=>process.env.TEST_URL?Promise.resolve():new Promise((resolv
   const timer=setTimeout(()=>{if(!ready)reject(new Error('Test server startup timed out.'));},30000);
   child.once('error',err=>{clearTimeout(timer);reject(err);});
   child.once('close',(code,signal)=>{if(!ready){clearTimeout(timer);reject(new Error('Test server exited before listening (code '+code+', signal '+signal+').'));}});
-  child.stdout.on('data',data=>{if(!ready&&/(?:DOMINION http|DOMINION ready\\.)/.test(data.toString())){ready=true;clearTimeout(timer);resolve();}});
+  child.stdout.on('data',data=>{if(!ready&&/DOMINION (?:http|ready)/.test(data.toString())){ready=true;clearTimeout(timer);resolve();}});
 });
 const done=c=>{if(child)child.kill();for(const f of [tmp,tmp+'-wal',tmp+'-shm'])try{fs.unlinkSync(f)}catch{}process.exit(c);};
 const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m);if(!c)fails++;};
