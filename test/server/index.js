@@ -499,5 +499,5 @@ function shutdown(signal){
 }
 process.once('SIGTERM',()=>shutdown('SIGTERM'));process.once('SIGINT',()=>shutdown('SIGINT'));
 process.on('unhandledRejection',err=>console.error('Unhandled rejection:',err));
-server.listen(PORT,HOST,()=>console.log('DOMINION http://'+HOST+':'+PORT+' (health: /health)'));
+server.listen(PORT,HOST,()=>console.log('DOMINION ready. Open http://localhost:'+PORT+' (bound to '+HOST+'); health: http://localhost:'+PORT+'/health'));
 module.exports={server,shutdown};
