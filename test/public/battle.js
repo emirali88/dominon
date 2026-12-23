@@ -1,225 +1,381 @@
-// DOMINION — original, stylised 3D frontier battle scene.
-// The scene uses procedural low-poly horses, riders, banners and mountain terrain.
-// No third-party character or weapon meshes are bundled.
+// DOMINION — first-person frontier combat, built with local Three.js.
 import * as THREE from '/vendor/three.module.js';
-let renderer=null,scene=null,camera=null,actors=[],dust=[],frame=0,startedAt=0,activeBattle=null,onComplete=null,finished=false,resizeHandler=null;
+
+let renderer=null,scene=null,camera=null,frame=0,startedAt=0,activeBattle=null,onComplete=null,finished=false;
+let fighters=[],particles=[],resizeHandler=null,pointerDownHandler=null,pointerMoveHandler=null,pointerUpHandler=null,keyHandler=null;
+let dragging=false,lastPointerX=0,lastPointerY=0,lookYaw=-Math.PI/2,lookPitch=-0.035,playerSwingAt=-100,terrainType='plains';
+const $=id=>document.getElementById(id);
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const mix=(a,b,t)=>a+(b-a)*t;
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
-const $=id=>document.getElementById(id);
-function mat(color,roughness=.82,metalness=.02){return new THREE.MeshStandardMaterial({color,roughness,metalness,flatShading:false});}
-function addMesh(parent,geometry,material,x=0,y=0,z=0){const m=new THREE.Mesh(geometry,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
-function makeBanner(parent,color,x,y,z,scale=1){
-  const pole=addMesh(parent,new THREE.CylinderGeometry(.035,.045,2.15,6),mat(0x4c3524),x,y,z);
-  pole.position.y=y;
-  const cloth=addMesh(parent,new THREE.PlaneGeometry(.9*scale,.58*scale,7,4),new THREE.MeshStandardMaterial({color,side:THREE.DoubleSide,roughness:.95}),x+.46*scale,y+.48*scale,z);
-  cloth.rotation.y=Math.PI*.12;
-  cloth.userData.wave=true;
-  return cloth;
+const mat=(color,roughness=.78,metalness=.04)=>new THREE.MeshStandardMaterial({color,roughness,metalness,flatShading:false});
+function add(parent,geometry,material,x=0,y=0,z=0){
+ const mesh=new THREE.Mesh(geometry,material);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;
 }
-function makeHorse(color,team,index){
-  const root=new THREE.Group();
-  const coat=mat(color),dark=mat(0x392b25),mane=mat(0x211d1b),leather=mat(0x6d4930),metal=mat(0xb8b8ad,.42,.45);
-  const body=addMesh(root,new THREE.SphereGeometry(1,10,8),coat,0,1.13,0);body.scale.set(.66,.52,1.12);
-  const chest=addMesh(root,new THREE.SphereGeometry(1,9,7),coat,0,1.12,.72);chest.scale.set(.52,.62,.52);
-  const neck=addMesh(root,new THREE.CylinderGeometry(.25,.38,.98,8),coat,0,1.65,.78);neck.rotation.x=-.48;
-  const head=addMesh(root,new THREE.SphereGeometry(.33,9,7),coat,0,2.08,1.16);head.scale.set(.72,.78,1.12);
-  const muzzle=addMesh(root,new THREE.SphereGeometry(.2,8,6),dark,0,1.98,1.43);muzzle.scale.set(.88,.64,.72);
-  const maneMesh=addMesh(root,new THREE.ConeGeometry(.19,.83,7),mane,0,2.12,.69);maneMesh.rotation.x=-.38;
-  const earL=addMesh(root,new THREE.ConeGeometry(.085,.34,5),dark,-.16,2.37,1.11);earL.rotation.z=-.22;
-  const earR=addMesh(root,new THREE.ConeGeometry(.085,.34,5),dark,.16,2.37,1.11);earR.rotation.z=.22;
-  const tail=addMesh(root,new THREE.ConeGeometry(.17,.74,7),mane,0,1.26,-1.05);tail.rotation.x=-.38;
-  const saddle=addMesh(root,new THREE.BoxGeometry(.62,.16,.74),leather,0,1.58,-.02);
-  for(const side of [-1,1]){
-    addMesh(root,new THREE.SphereGeometry(.055,10,8),mat(0x171513),side*.235,2.14,1.31);
-    addMesh(root,new THREE.SphereGeometry(.035,8,6),dark,side*.105,1.99,1.56);
+function groundHeight(x,z){
+ const base=Math.sin(x*.075)*.28+Math.cos(z*.12)*.24+Math.sin((x+z)*.055)*.18;
+ if(terrainType==='mountain')return base+Math.sin(x*.11)*.45*Math.max(0,1-Math.abs(z)/34);
+ if(terrainType==='forest')return base+Math.sin(x*.16+z*.09)*.18;
+ if(terrainType==='desert')return base+Math.sin(z*.105+x*.025)*.62;
+ if(terrainType==='snow')return base*.7+Math.sin(x*.09)*.28;
+ return base*.62;
+}
+function terrainPalette(type){
+ const palettes={
+  plains:{sky:0x91a8ae,fog:0x9eaaa5,grass:0x607a42,light:0x8b9662,earth:0x9d8a65},
+  forest:{sky:0x718b83,fog:0x718077,grass:0x314d35,light:0x526d42,earth:0x554a38},
+  mountain:{sky:0x84949a,fog:0x8c999b,grass:0x555e4d,light:0x777c70,earth:0x77736b},
+  desert:{sky:0xc9a77a,fog:0xb99b75,grass:0xb88a4c,light:0xd5b36f,earth:0x987047},
+  snow:{sky:0xb9cbd3,fog:0xaebfc6,grass:0x84969a,light:0xcbd7d9,earth:0x68777c}
+ };
+ return palettes[type]||palettes.plains;
+}
+function makePine(x,z,scale=1,snowy=false){
+ const trunk=mat(snowy?0x554b42:0x4b392b),leaf1=mat(snowy?0x45626a:0x254b36),leaf2=mat(snowy?0x6d8588:0x315d3d);
+ add(scene,new THREE.CylinderGeometry(.12*scale,.19*scale,1.25*scale,8),trunk,x,.62*scale+groundHeight(x,z),z);
+ for(let i=0;i<4;i++){
+  const s=scale*(1-i*.16),height=1.45*scale;
+  const crown=add(scene,new THREE.ConeGeometry(1.05*s,height,9),i%2?leaf1:leaf2,x,(1.25+i*.63)*scale+groundHeight(x,z),z);
+  crown.rotation.y=(i%2)*.4;
+ }
+}
+function makeRock(x,z,size,color=0x777d78){
+ const rock=add(scene,new THREE.DodecahedronGeometry(size,1),mat(color),x,groundHeight(x,z)+size*.46,z);
+ rock.scale.set(1.25,.78,1.05);rock.rotation.set(x*.023,z*.02,(x-z)*.018);
+}
+function makeMountain(x,z,height,radius,color){
+ const m=add(scene,new THREE.ConeGeometry(radius,height,9,3),mat(color),x,groundHeight(x,z)+height*.47,z);
+ m.rotation.y=(x+z)*.017;
+ const cap=add(scene,new THREE.ConeGeometry(radius*.43,height*.34,8,1),mat(0xdce1dd),x,groundHeight(x,z)+height*.78,z);
+ cap.position.y=groundHeight(x,z)+height*.78;
+}
+function buildTerrain(type){
+ terrainType=type||'plains';
+ const palette=terrainPalette(terrainType);
+ scene.background=new THREE.Color(palette.sky);
+ scene.fog=new THREE.FogExp2(palette.fog,terrainType==='forest'?.012:terrainType==='mountain'?.009:terrainType==='desert'?.0075:.0085);
+ const geo=new THREE.PlaneGeometry(112,82,112,82),pos=geo.attributes.position,colors=[];
+ const low=new THREE.Color(palette.grass),high=new THREE.Color(palette.light),earth=new THREE.Color(palette.earth);
+ for(let i=0;i<pos.count;i++){
+  const x=pos.getX(i),z=-pos.getY(i),h=groundHeight(x,z);
+  pos.setZ(i,h);
+  const shade=low.clone().lerp(high,clamp((h+.65)/1.7));
+  if(terrainType==='desert')shade.copy(earth.clone().lerp(high,clamp((h+.5)/1.3)));
+  if(terrainType==='snow')shade.lerp(new THREE.Color(0xe2e9e9),.48);
+  if(terrainType==='mountain'&&h>.45)shade.lerp(new THREE.Color(0x9a9a91),.28);
+  colors.push(shade.r,shade.g,shade.b);
+ }
+ geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.computeVertexNormals();geo.rotateX(-Math.PI/2);
+ const floor=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));
+ floor.receiveShadow=true;scene.add(floor);
+
+ if(terrainType==='forest'){
+  for(let i=0;i<74;i++){
+   const side=i%2?1:-1,x=side*(15+(i%7)*3.9),z=((i*13)%66)-33;
+   makePine(x,z,.9+(i%4)*.17,false);
   }
-  const legs=[];
-  for(const sx of [-.37,.37])for(const sz of [-.72,.72]){
-    const pivot=new THREE.Group();pivot.position.set(sx,.86,sz);root.add(pivot);
-    const upper=addMesh(pivot,new THREE.CylinderGeometry(.12,.095,.49,7),coat,0,-.22,0);
-    upper.rotation.z=sx*.18;
-    const lower=addMesh(pivot,new THREE.CylinderGeometry(.075,.065,.42,7),dark,0,-.64,.03);
-    const hoof=addMesh(pivot,new THREE.BoxGeometry(.18,.12,.2),mat(0x211d1a),0,-.88,.08);
-    legs.push(pivot);
+  for(let i=0;i<28;i++)makeRock(((i*17)%62)-31,((i*11)%64)-32,.25+(i%4)*.14,0x526052);
+ }else if(terrainType==='mountain'){
+  for(let i=0;i<17;i++){
+   const x=-48+i*6,z=-33-(i%3)*3,h=18+(i%5)*3,r=7+(i%3)*1.5;
+   makeMountain(x,z,h,r,i%2?0x747d7b:0x687475);
   }
-  // A rider carries a coloured standard so the two formations are easy to read.
-  const rider=new THREE.Group();rider.position.set(0,1.58,-.04);root.add(rider);
-  const tunic=mat(team==='a'?0x293f59:0x5a3430),cape=mat(team==='a'?0x4d78a1:0x9a5b47),skin=mat(0xb98b66),helm=mat(0x777f86,.38,.5);
-  const torso=addMesh(rider,new THREE.CylinderGeometry(.25,.34,.73,8),tunic,0,.31,0);torso.rotation.z=-.05;
-  const capeMesh=addMesh(rider,new THREE.BoxGeometry(.48,.67,.13),cape,0,.25,-.31);capeMesh.rotation.x=-.18;
-  addMesh(rider,new THREE.SphereGeometry(.22,8,7),skin,0,.87,.03);
-  addMesh(rider,new THREE.SphereGeometry(.25,8,7),helm,0,1.02,.015);
-  addMesh(rider,new THREE.ConeGeometry(.24,.24,7),helm,0,1.2,.015);
-  for(const side of [-1,1]){
-    const arm=addMesh(rider,new THREE.CylinderGeometry(.085,.11,.5,7),tunic,side*.29,.38,.08);arm.rotation.z=side*-.48;
-    addMesh(rider,new THREE.SphereGeometry(.1,7,6),skin,side*.43,.17,.22);
-    addMesh(rider,new THREE.SphereGeometry(.1,7,6),metal,side*.22,.55,-.01);
-  }
-  makeBanner(rider,team==='a'?0xe0bd70:0xc7d2d7,.42,.65,-.08,.72);
-  root.rotation.y=team==='a'?Math.PI/2:-Math.PI/2;
-  root.scale.setScalar(index%2?.88:1);
-  root.userData={team,index,legs,tail,homeX:team==='a'?-21:21,homeZ:(index-2.5)*3.6,seed:index*1.7+(team==='a'?0:4),banner:null};
-  root.position.set(root.userData.homeX,.04,root.userData.homeZ);
-  actors.push(root);scene.add(root);
-}
-function makeFootGuard(team,index){
-  const root=new THREE.Group(),blue=team==='a',cloth=mat(blue?0x3c6485:0x7b493d),trim=mat(blue?0x9bb7c5:0xd0b27d),skin=mat(0xb98b66),helm=mat(0x858d91,.42,.42);
-  addMesh(root,new THREE.CylinderGeometry(.25,.34,.82,8),cloth,0,.75,0);
-  addMesh(root,new THREE.BoxGeometry(.48,.75,.12),mat(blue?0x273f56:0x56332c),0,.67,-.22);
-  addMesh(root,new THREE.SphereGeometry(.22,8,7),skin,0,1.32,0);
-  addMesh(root,new THREE.SphereGeometry(.25,8,7),helm,0,1.48,0);
-  addMesh(root,new THREE.ConeGeometry(.19,.18,7),trim,0,1.7,0);
-  for(const side of [-1,1]){
-    const arm=addMesh(root,new THREE.CylinderGeometry(.08,.11,.52,7),cloth,side*.3,.82,.02);arm.rotation.z=side*-.42;
-    addMesh(root,new THREE.SphereGeometry(.095,10,8),mat(0x9da6a9,.4,.55),side*.42,.54,.1);
-    const leg=addMesh(root,new THREE.CylinderGeometry(.09,.1,.55,7),mat(0x34383c),side*.13,.22,0);
-    leg.rotation.z=side*.05;
-  }
-  makeBanner(root,blue?0xe0bd70:0xc7d2d7,.33,1.75,-.03,.65);
-  root.userData={team,index,homeX:blue?-18:18,homeZ:(index-3.5)*3.4,seed:index*2.4+(blue?1:5)};
-  root.position.set(root.userData.homeX,0,root.userData.homeZ);
-  root.rotation.y=blue?Math.PI/2:-Math.PI/2;
-  actors.push(root);scene.add(root);
-}
-function addTree(x,z,s=1){
-  const trunk=addMesh(scene,new THREE.CylinderGeometry(.13*s,.2*s,1.3*s,6),mat(0x59402b),x,.65*s,z);
-  for(let i=0;i<3;i++){const cone=addMesh(scene,new THREE.ConeGeometry((1.05-i*.2)*s,1.75*s,7),mat(i===0?0x244333:0x31533c),x,(1.25+i*.72)*s,z);cone.position.y=(1.25+i*.72)*s;}
-}
-function addMountain(x,z,h,r,color){
-  const body=addMesh(scene,new THREE.ConeGeometry(r,h,7,3),mat(color),x,h*.47,z);
-  body.rotation.y=(x+z)*.013;
-  const cap=addMesh(scene,new THREE.ConeGeometry(r*.43,h*.36,7,1),mat(0xd8ddd9),x,h*.78,z);
-  cap.position.y=h*.78;
-}
-function addRock(x,z,s,color=0x66716e){
-  const rock=addMesh(scene,new THREE.DodecahedronGeometry(s,0),mat(color),x,s*.55,z);
-  rock.rotation.set(x*.03,z*.04,(x+z)*.025);rock.scale.set(1.3,.7,1);
-}
-function buildWorld(battle){
-  scene=new THREE.Scene();scene.background=new THREE.Color(0x9eafb2);scene.fog=new THREE.FogExp2(0x9eafb2,.0105);
-  camera=new THREE.PerspectiveCamera(43,1,.1,260);camera.position.set(0,29,51);camera.lookAt(0,1,0);
-  const hemi=new THREE.HemisphereLight(0xe9f2f0,0x514936,2.0);scene.add(hemi);
-  const sun=new THREE.DirectionalLight(0xffe0ae,2.7);sun.position.set(-18,33,18);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
-  const geo=new THREE.PlaneGeometry(110,82,90,70),pos=geo.attributes.position,colors=[];
-  const grass=new THREE.Color(0x52684a),high=new THREE.Color(0x7a7868),snow=new THREE.Color(0xd8dedb);
-  for(let i=0;i<pos.count;i++){
-    const x=pos.getX(i),z=-pos.getY(i);
-    const h=Math.sin(x*.10)*1.6+Math.cos(z*.14)*1.2+Math.sin((x+z)*.07)*.9;
-    pos.setZ(i,h);
-    const color=grass.clone().lerp(high,clamp((h+1.2)/5));
-    if(h>2.25)color.lerp(snow,clamp((h-2.25)/2.2)*.65);
-    colors.push(color.r,color.g,color.b);
-  }
-  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.computeVertexNormals();geo.rotateX(-Math.PI/2);
-  const ground=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));ground.receiveShadow=true;scene.add(ground);
-  const path=addMesh(scene,new THREE.PlaneGeometry(78,9),new THREE.MeshStandardMaterial({color:0x9d8660,roughness:1,transparent:true,opacity:.72}),0,.08,1);
-  path.rotation.x=-Math.PI/2;
+  for(let i=0;i<20;i++)makeRock(((i*19)%60)-30,((i*13)%64)-32,.5+(i%4)*.2,0x777b79);
+ }else if(terrainType==='desert'){
   for(let i=0;i<16;i++){
-    const x=(i-7.5)*8.5,z=-30-(i%3)*5,h=18+(i%4)*4,r=6+(i%3)*2;
-    addMountain(x,z,h,r,i%3===0?0x6c7778:0x7b827b);
+   const x=-48+i*6.3,z=-32-(i%4)*5;
+   const dune=add(scene,new THREE.SphereGeometry(1,24,14),mat(i%2?0xc19a5e:0xd1ad70),x,groundHeight(x,z)-.65,z);
+   dune.scale.set(7+(i%3),2.2,3.5+(i%2)*2);
   }
-  for(let i=0;i<26;i++){
-    const side=i%2?1:-1,x=side*(24+(i%5)*5),z=-18+(i%9)*4;
-    addTree(x,z,.8+(i%3)*.23);
+  for(let i=0;i<30;i++)makeRock(((i*17)%70)-35,((i*11)%62)-31,.35+(i%4)*.16,0x9b805d);
+ }else if(terrainType==='snow'){
+  for(let i=0;i<64;i++){
+   const side=i%2?1:-1,x=side*(16+(i%6)*4),z=((i*13)%66)-33;
+   makePine(x,z,.8+(i%4)*.16,true);
   }
-  for(let i=0;i<34;i++){
-    const x=((i*17)%68)-34,z=((i*11)%54)-27;
-    if(Math.abs(x)<13&&Math.abs(z)<11)continue;
-    addRock(x,z,.35+(i%4)*.18,i%2?0x68756b:0x7b827b);
+  for(let i=0;i<20;i++)makeRock(((i*17)%68)-34,((i*11)%62)-31,.35+(i%4)*.16,0xaebbbd);
+ }else{
+  for(let i=0;i<18;i++){
+   const x=((i*17)%78)-39,z=((i*13)%66)-33;
+   makeRock(x,z,.18+(i%3)*.12,0x777d6c);
   }
-  for(let i=0;i<6;i++){makeHorse(i%2?0x80543a:0x4f3c32,'a',i);makeHorse(i%2?0x5b4540:0x8c8b83,'b',i);}
-  for(let i=0;i<8;i++){makeFootGuard('a',i);makeFootGuard('b',i);}
-  // Dust is made from soft spheres, not impact or injury effects.
-  const dustMat=new THREE.MeshBasicMaterial({color:0xd7c7a4,transparent:true,opacity:.23});
-  for(let i=0;i<28;i++){
-    const p=addMesh(scene,new THREE.SphereGeometry(.10+(i%3)*.04,5,4),dustMat,(i-14)*1.9,.2+(i%4)*.18,(i%7-3)*2.8);
-    dust.push({mesh:p,seed:i*1.83});
+  for(let i=0;i<22;i++){
+   const x=-44+i*4,z=-34-(i%4)*2.2;
+   const shrub=add(scene,new THREE.IcosahedronGeometry(.48+(i%3)*.12,1),mat(0x526f3b),x,groundHeight(x,z)+.34,z);
+   shrub.scale.set(1.5,.65,1);
   }
+ }
+}
+function makeSword(parent,metalColor=0xc6cdd0,scale=1){
+ const sword=new THREE.Group();
+ const grip=add(sword,new THREE.CylinderGeometry(.045,.052,.28*scale,8),mat(0x493324),0,0,0);
+ const guard=add(sword,new THREE.BoxGeometry(.42*scale,.075*scale,.12*scale),mat(0x8d754b,.42,.55),0,.17*scale,0);
+ const blade=add(sword,new THREE.CylinderGeometry(.012*scale,.045*scale,.9*scale,8),mat(metalColor,.26,.78),0,.66*scale,0);
+ blade.scale.z=.62;
+ const tip=add(sword,new THREE.ConeGeometry(.045*scale,.2*scale,8),mat(metalColor,.23,.82),0,1.2*scale,0);
+ tip.rotation.z=Math.PI;
+ sword.userData={grip,guard,blade,tip};
+ parent.add(sword);return sword;
+}
+function makeShield(parent,color){
+ const shield=new THREE.Group();
+ const face=add(shield,new THREE.CylinderGeometry(.34,.4,.12,8),mat(color,.56,.12),0,0,0);
+ face.rotation.z=Math.PI/2;
+ const boss=add(shield,new THREE.SphereGeometry(.105,12,9),mat(0xc4a56b,.42,.62),0,.0,.09);
+ shield.add(boss);parent.add(shield);return shield;
+}
+function makeFighter(team,index,count){
+ const root=new THREE.Group(),body=new THREE.Group();root.add(body);
+ const blue=team==='attacker',cloth=mat(blue?0x315d84:0x783f36),trim=mat(blue?0xc1d2d7:0xe0c48a,.5,.24);
+ const leather=mat(0x60412d),skin=mat(0xb98968),iron=mat(0x8e999d,.36,.62),dark=mat(0x252b2d);
+ // Layered torso and armor.
+ const tunic=add(body,new THREE.CylinderGeometry(.3,.39,.88,12),cloth,0,.02,0);
+ tunic.rotation.z=-.025;
+ const chest=add(body,new THREE.BoxGeometry(.66,.52,.18),iron,0,.14,.22);
+ const chestTrim=add(body,new THREE.BoxGeometry(.69,.075,.2),trim,0,.38,.235);
+ const belt=add(body,new THREE.CylinderGeometry(.36,.36,.09,12),leather,0,-.27,0);
+ const buckle=add(body,new THREE.BoxGeometry(.13,.13,.05),trim,0,-.27,.38);
+ // Head, face, helmet, nose guard.
+ const neck=add(body,new THREE.CylinderGeometry(.12,.14,.2,10),skin,0,.5,0);
+ const head=add(body,new THREE.SphereGeometry(.245,16,12),skin,0,.73,.015);head.scale.set(.9,1.05,.88);
+ for(const side of [-1,1]){
+  add(body,new THREE.SphereGeometry(.035,8,6),dark,side*.09,.77,.218);
+  add(body,new THREE.SphereGeometry(.065,10,8),iron,side*.205,.77,0);
+ }
+ const helmet=add(body,new THREE.SphereGeometry(.29,14,9,0,Math.PI*2,0,Math.PI*.58),iron,0,.91,0);
+ const helmetBand=add(body,new THREE.TorusGeometry(.25,.035,8,16),trim,0,.83,0);helmetBand.rotation.x=Math.PI/2;
+ const noseGuard=add(body,new THREE.BoxGeometry(.055,.31,.07),iron,0,.69,.24);
+ const plume=add(body,new THREE.ConeGeometry(.095,.42,8),mat(blue?0xb34b37:0x315b86),0,1.22,-.025);
+ plume.rotation.x=-.18;
+ // Articulated arms and weapons.
+ const leftArm=new THREE.Group();leftArm.position.set(-.39,.31,0);body.add(leftArm);
+ add(leftArm,new THREE.CylinderGeometry(.105,.13,.54,10),cloth,0,-.2,0).rotation.z=-.13;
+ const leftHand=add(leftArm,new THREE.SphereGeometry(.105,10,8),skin,0,-.49,.07);
+ const shield=makeShield(leftArm,blue?0x315e86:0x854b39);shield.position.set(-.05,-.37,.17);shield.rotation.x=.12;shield.rotation.z=.1;
+ const rightArm=new THREE.Group();rightArm.position.set(.39,.31,.02);body.add(rightArm);
+ add(rightArm,new THREE.CylinderGeometry(.105,.13,.55,10),cloth,0,-.2,0).rotation.z=.12;
+ add(rightArm,new THREE.SphereGeometry(.105,10,8),skin,0,-.49,.08);
+ const sword=makeSword(rightArm,0xd0d8db,.9);sword.position.set(.02,-.69,.07);sword.rotation.x=-.16;
+ // Legs and boots on their own pivots.
+ const legs=[];
+ for(const side of [-1,1]){
+  const leg=new THREE.Group();leg.position.set(side*.19,-.4,0);body.add(leg);
+  add(leg,new THREE.CylinderGeometry(.14,.12,.62,9),blue?cloth:dark,0,-.29,0);
+  add(leg,new THREE.BoxGeometry(.24,.2,.38),leather,0,-.62,.1);
+  const knee=add(leg,new THREE.SphereGeometry(.13,9,7),iron,0,-.04,.055);
+  legs.push(leg);
+ }
+ // Cloth cape and shoulder plates.
+ const cape=add(body,new THREE.BoxGeometry(.52,.78,.09),mat(blue?0x294b68:0x62352f),0,-.02,-.25);
+ cape.rotation.x=-.16;
+ for(const side of [-1,1]){
+  const pad=add(body,new THREE.SphereGeometry(.19,10,8),iron,side*.39,.28,0);
+  pad.scale.set(1,.7,1);
+ }
+ const lane=index-(count-1)/2;
+ const startX=blue?-13:13,contactX=blue?-1.55:1.55,z=lane*2.45;
+ root.position.set(startX,groundHeight(startX,z),z);
+ root.rotation.y=blue?Math.PI/2:-Math.PI/2;
+ const entry={root,body,rightArm,leftArm,legs,sword,shield,team,index,lane,startX,contactX,z,fallen:false,fallAt:11+index*.92+(blue?0:.38),seed:index*1.31+(blue?0:9),lastClash:-1};
+ fighters.push(entry);scene.add(root);
+ return entry;
+}
+function makeViewSword(){
+ const rig=new THREE.Group();
+ const sleeve=add(rig,new THREE.CylinderGeometry(.12,.16,.58,10),mat(0x315d84),0,-.24,0);
+ sleeve.rotation.z=-.38;
+ const glove=add(rig,new THREE.SphereGeometry(.13,12,9),mat(0x413329),.06,-.49,.04);
+ const sword=makeSword(rig,0xdce4e7,1.25);sword.position.set(.13,-.5,-.18);sword.rotation.x=-.23;sword.rotation.z=-.2;
+ rig.position.set(.46,-.44,-.82);
+ rig.rotation.set(-.15,-.08,-.08);
+ camera.add(rig);
+ return rig;
+}
+function addClashSpark(x,y,z){
+ const colors=[0xffe3a1,0xe8c36d,0xd4dce0];
+ for(let i=0;i<5;i++){
+  const mesh=add(scene,new THREE.SphereGeometry(.035+(i%2)*.02,7,6),new THREE.MeshBasicMaterial({color:colors[i%colors.length],transparent:true,opacity:.95}),x,y,z);
+  particles.push({mesh,life:.42,velocity:new THREE.Vector3((Math.random()-.5)*1.8,.7+Math.random()*1.2,(Math.random()-.5)*1.8)});
+ }
+}
+function addFallDust(x,z){
+ for(let i=0;i<8;i++){
+  const mesh=add(scene,new THREE.SphereGeometry(.09+(i%3)*.035,7,6),new THREE.MeshBasicMaterial({color:terrainType==='snow'?0xe0e8e8:terrainType==='desert'?0xd7b779:0xb8ae91,transparent:true,opacity:.26}),x,groundHeight(x,z)+.08,z);
+  particles.push({mesh,life:.85,velocity:new THREE.Vector3((Math.random()-.5)*1.4,.25+Math.random()*.55,(Math.random()-.5)*1.4)});
+ }
 }
 function resize(){
-  if(!renderer||!camera)return;
-  const host=$('battle-stage'),w=Math.max(320,host.clientWidth),h=Math.max(260,host.clientHeight);
-  renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+ if(!renderer||!camera)return;
+ const host=$('battle-stage'),w=Math.max(320,host.clientWidth),h=Math.max(260,host.clientHeight);
+ renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
 }
-function phaseLabel(t){
-  if(t<.15)return 'Birlikler dağ geçidine ulaşıyor';
-  if(t<.38)return 'Atlı birlikler ilerliyor';
-  if(t<.64)return 'Geçit mücadelesi sürüyor';
-  if(t<.88)return 'Saflar yeniden düzenleniyor';
-  return 'Sonuç belirleniyor';
+function playerAttack(){
+ if(!camera||!activeBattle)return;
+ playerSwingAt=performance.now()/1000;
+ const el=$('battle-caption');if(el)el.textContent='Kılıcını savuruyorsun…';
 }
-function actorTarget(actor,p,battle){
-  const data=actor.userData,a=data.team==='a',home=data.homeX,sign=a?1:-1;
-  if(p<.16)return home+Math.sin(p*38+data.seed)*.2;
-  if(p<.48){const t=smooth((p-.16)/.32);return mix(home,sign*2.3,t);}
-  const attackerWon=battle.winner==='attacker';
-  const teamWon=a?attackerWon:!attackerWon;
-  const target=teamWon?sign*1.8:sign*22;
-  const t=smooth((p-.48)/.42);
-  return mix(sign*2.3,target,t);
+function installControls(){
+ const canvas=$('battle-canvas');
+ pointerDownHandler=e=>{dragging=true;lastPointerX=e.clientX;lastPointerY=e.clientY;if(e.button===0)playerAttack();};
+ pointerMoveHandler=e=>{
+  if(!dragging)return;
+  const dx=e.clientX-lastPointerX,dy=e.clientY-lastPointerY;lastPointerX=e.clientX;lastPointerY=e.clientY;
+  lookYaw-=dx*.0034;lookPitch=clamp(lookPitch-dy*.0025,-.55,.45);
+ };
+ pointerUpHandler=()=>{dragging=false;};
+ keyHandler=e=>{
+  if(!activeBattle||e.code!=='Space'||e.repeat)return;
+  if(e.target&&/INPUT|TEXTAREA|BUTTON/.test(e.target.tagName))return;
+  e.preventDefault();playerAttack();
+ };
+ canvas.addEventListener('pointerdown',pointerDownHandler);
+ window.addEventListener('pointermove',pointerMoveHandler);
+ window.addEventListener('pointerup',pointerUpHandler);
+ window.addEventListener('keydown',keyHandler);
 }
-function finish(){
-  if(finished)return;finished=true;
-  if(typeof onComplete==='function')onComplete();
+function removeControls(){
+ const canvas=$('battle-canvas');
+ if(canvas&&pointerDownHandler)canvas.removeEventListener('pointerdown',pointerDownHandler);
+ if(pointerMoveHandler)window.removeEventListener('pointermove',pointerMoveHandler);
+ if(pointerUpHandler)window.removeEventListener('pointerup',pointerUpHandler);
+ if(keyHandler)window.removeEventListener('keydown',keyHandler);
+ pointerDownHandler=pointerMoveHandler=pointerUpHandler=keyHandler=null;dragging=false;
+}
+function phaseLabel(elapsed){
+ if(elapsed<4)return 'Birlikler çatışma hattına ilerliyor';
+ if(elapsed<8)return 'İlk saflar karşı karşıya geldi';
+ if(elapsed<16)return 'Kılıçlar çarpışıyor · ön saflar mücadelede';
+ if(elapsed<23)return 'Muhafızlar ve öncü birlikler son hamlelerini yapıyor';
+ return 'Savaş alanı kontrol altına alınıyor';
+}
+function updateFighter(f,elapsed,delta,winner){
+ const approach=smooth(elapsed/5.6);
+ const x=mix(f.startX,f.contactX,approach);
+ f.root.position.x=x;
+ f.root.position.z=f.z+Math.sin(elapsed*1.6+f.seed)*.07*(elapsed<6?1:.18);
+ f.root.position.y=groundHeight(f.root.position.x,f.root.position.z);
+ if(elapsed<5.8){
+  const step=Math.sin(elapsed*8+f.seed);
+  f.body.position.y=1+Math.abs(step)*.07;
+  f.legs[0].rotation.x=step*.45;f.legs[1].rotation.x=-step*.45;
+  f.rightArm.rotation.x=-.25+Math.sin(elapsed*5+f.seed)*.08;
+  f.leftArm.rotation.x=.08;
+  return;
+ }
+ const loser=(winner==='attacker'&&f.team==='defender')||(winner==='defender'&&f.team==='attacker');
+ if(loser&&elapsed>f.fallAt){
+  const fall=smooth((elapsed-f.fallAt)/1.08);
+  if(!f.fallen&&fall>.02){f.fallen=true;addFallDust(f.root.position.x,f.root.position.z);}
+  f.body.rotation.z=(f.team==='attacker'?-1:1)*fall*1.42;
+  f.body.rotation.x=fall*.12;
+  f.body.position.y=1-fall*.48;
+  f.rightArm.rotation.x=-.35-fall*.35;
+  f.leftArm.rotation.x=.15+fall*.25;
+  f.legs.forEach((leg,i)=>{leg.rotation.x=(i?1:-1)*fall*.45;});
+  return;
+ }
+ const period=2.55;
+ const phaseA=((elapsed-5.8+f.lane*.17+(f.team==='defender'?.88:0))%period+period)%period;
+ let swing=0;
+ if(phaseA<.22)swing=phaseA/.22;
+ else if(phaseA<.48)swing=1-(phaseA-.22)/.26;
+ const hitWindow=phaseA>.20&&phaseA<.34;
+ f.rightArm.rotation.x=-.22-swing*1.65;
+ f.rightArm.rotation.z=.05+swing*(f.team==='attacker'?.72:-.72);
+ f.leftArm.rotation.x=-.15-swing*.45;
+ f.leftArm.rotation.z=f.team==='attacker'?.08:-.08;
+ f.body.rotation.x=-.035-swing*.08;
+ const recoil=hitWindow?Math.sin((phaseA-.20)/.14*Math.PI):0;
+ f.body.rotation.z=(f.team==='attacker'?1:-1)*recoil*.12;
+ const walk=Math.sin(elapsed*2.6+f.seed)*.035;
+ f.body.position.y=1+walk;
+ f.legs[0].rotation.x=Math.sin(elapsed*3+f.seed)*.08;
+ f.legs[1].rotation.x=-Math.sin(elapsed*3+f.seed)*.08;
+ if(hitWindow&&Math.floor(elapsed/period)!==f.lastClash){
+  f.lastClash=Math.floor(elapsed/period);
+  if(f.index%2===0){
+   const clashX=f.team==='attacker'?.12:-.12;
+   addClashSpark(f.root.position.x+clashX,groundHeight(f.root.position.x,f.z)+1.15,f.z+.05);
+  }
+ }
 }
 function animate(){
-  if(!renderer||!scene||!activeBattle)return;
-  const now=performance.now(),elapsed=(now-startedAt)/1000,duration=27,p=clamp(elapsed/duration);
-  $('battle-progress').style.width=(p*100).toFixed(1)+'%';
-  $('battle-caption').textContent=phaseLabel(p);
-  for(const actor of actors){
-    const data=actor.userData,horse=data.legs;
-    actor.position.x=actorTarget(actor,p,activeBattle);
-    actor.position.z=data.homeZ+Math.sin(elapsed*1.5+data.seed)*.32;
-    actor.position.y=Math.abs(Math.sin(elapsed*7+data.seed))*.075;
-    actor.rotation.z=Math.sin(elapsed*3+data.seed)*.018;
-    if(horse)horse.forEach((leg,i)=>{leg.rotation.x=Math.sin(elapsed*10+data.seed+i*Math.PI*.5)*(.18+p*.42);});
-    if(data.tail)data.tail.rotation.x=-.38+Math.sin(elapsed*4+data.seed)*.12;
-    actor.traverse(node=>{if(node.userData.wave)node.rotation.z=Math.sin(elapsed*2.2+data.seed)*.07;});
-  }
-  camera.position.x=Math.sin(elapsed*.16)*3.2;
-  camera.position.y=mix(29,22,smooth(p));
-  camera.position.z=mix(55,41,smooth(p));
-  dust.forEach(d=>{d.mesh.position.x+=Math.sin(elapsed*.6+d.seed)*.006;d.mesh.position.y=.35+Math.abs(Math.sin(elapsed*1.3+d.seed))*.75;});
-  if(p>.86)camera.position.x=mix(camera.position.x,activeBattle.winner==='attacker'?-5:5,.012);
-  camera.lookAt(0,1,0);renderer.render(scene,camera);
-  if(elapsed>=duration){$('battle-progress').style.width='100%';finish();return;}
-  frame=requestAnimationFrame(animate);
+ if(!renderer||!scene||!activeBattle)return;
+ const elapsed=performance.now()/1000-startedAt,delta=Math.min(.05,renderer.info.render.frame?1/60:1/60);
+ const duration=29,p=clamp(elapsed/duration);
+ $('battle-progress').style.width=(p*100).toFixed(1)+'%';
+ $('battle-caption').textContent=phaseLabel(elapsed);
+ for(const f of fighters)updateFighter(f,elapsed,delta,activeBattle.winner);
+ const playerX=-10.6+Math.sin(elapsed*.8)*.08,playerZ=-2.6+Math.sin(elapsed*1.1)*.08;
+ camera.position.set(playerX,groundHeight(playerX,playerZ)+1.68+Math.sin(elapsed*3.2)*.018,playerZ);
+ camera.rotation.order='YXZ';camera.rotation.y=lookYaw;camera.rotation.x=lookPitch;
+ const viewSword=camera.children.find(x=>x.userData.viewSword);
+ if(viewSword){
+  const since=performance.now()/1000-playerSwingAt;
+  const amount=since>=0&&since<.62?Math.sin(Math.PI*since/.62):0;
+  viewSword.rotation.x=-.15-amount*1.35;
+  viewSword.rotation.y=-.08+amount*.26;
+  viewSword.rotation.z=-.08-amount*.78;
+  viewSword.position.y=-.44+amount*.08;
+ }
+ for(let i=particles.length-1;i>=0;i--){
+  const p=particles[i];p.life-=1/60;
+  p.mesh.position.addScaledVector(p.velocity,1/60);p.velocity.y-=.018;
+  p.mesh.material.opacity=Math.max(0,p.life);
+  p.mesh.scale.multiplyScalar(.992);
+  if(p.life<=0){scene.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose();particles.splice(i,1);}
+ }
+ renderer.render(scene,camera);
+ if(elapsed>=duration){$('battle-progress').style.width='100%';finish();return;}
+ frame=requestAnimationFrame(animate);
+}
+function finish(){
+ if(finished)return;finished=true;
+ if(typeof onComplete==='function')onComplete();
 }
 const api={
-  play(battle,done){
-    this.dispose();
-    activeBattle=battle;onComplete=done;finished=false;actors=[];dust=[];startedAt=performance.now();
-    try{
-      const canvas=$('battle-canvas');
-      renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
-      renderer.shadowMap.enabled=true;
-      renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-      renderer.outputColorSpace=THREE.SRGBColorSpace;
-      renderer.toneMapping=THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure=1.08;
-      buildWorld(battle);
-      resize();
-      resizeHandler=resize;
-      window.addEventListener('resize',resizeHandler);
-      frame=requestAnimationFrame(animate);
-    }catch(error){
-      console.error('DOMINION 3D battle could not start:',error);
-      $('battle-status').textContent='3D görüntü başlatılamadı';
-      $('battle-caption').textContent='Bu tarayıcıda WebGL etkin olmalı. Sefer sonucu sunucuda korunuyor.';
-      finish();
-    }
-  },
-  skip(){finish();},
-  dispose(){
-    if(frame)cancelAnimationFrame(frame);frame=0;
-    if(resizeHandler){window.removeEventListener('resize',resizeHandler);resizeHandler=null;}
-    if(scene)scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});
-    if(renderer){renderer.dispose();renderer=null;}
-    scene=null;camera=null;actors=[];dust=[];activeBattle=null;onComplete=null;finished=false;
-    // Do not request a 2D context here: that permanently prevents WebGL from using this canvas.
+ play(battle,done){
+  this.dispose();activeBattle=battle;onComplete=done;finished=false;fighters=[];particles=[];startedAt=performance.now()/1000;
+  lookYaw=-Math.PI/2;lookPitch=-.035;playerSwingAt=-100;terrainType=battle.target?.terrain||'plains';
+  const canvas=$('battle-canvas');
+  try{
+   renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.65));
+   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;
+   scene=new THREE.Scene();
+   const palette=terrainPalette(terrainType);scene.background=new THREE.Color(palette.sky);
+   camera=new THREE.PerspectiveCamera(78,1,.08,180);
+   camera.position.set(-10.6,1.68,-2.6);camera.rotation.order='YXZ';camera.rotation.y=lookYaw;camera.rotation.x=lookPitch;
+   const hemi=new THREE.HemisphereLight(0xeaf1ee,0x4a4032,2.0);scene.add(hemi);
+   const sun=new THREE.DirectionalLight(terrainType==='desert'?0xffe0b2:0xf2e9d6,2.35);
+   sun.position.set(-22,32,-18);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);scene.add(sun);
+   buildTerrain(terrainType);
+   // Opposing infantry lock into lanes. They stop face-to-face instead of passing through.
+   const count=8;
+   for(let i=0;i<count;i++){makeFighter('attacker',i,count);makeFighter('defender',i,count);}
+   const viewSword=makeViewSword();viewSword.userData.viewSword=true;
+   camera.add(viewSword);scene.add(camera);
+   resize();resizeHandler=resize;window.addEventListener('resize',resizeHandler);installControls();
+   $('battle-caption').textContent='Birlikler çatışma hattına ilerliyor';
+   frame=requestAnimationFrame(animate);
+  }catch(error){
+   console.error('DOMINION first-person battle failed:',error);
+   $('battle-status').textContent='3D savaş başlatılamadı';
+   $('battle-caption').textContent='WebGL başlatılamadı. Tarayıcıda donanım hızlandırmayı etkinleştir.';
+   finish();
   }
+ },
+ skip(){finish();},
+ dispose(){
+  if(frame)cancelAnimationFrame(frame);frame=0;removeControls();
+  if(resizeHandler){window.removeEventListener('resize',resizeHandler);resizeHandler=null;}
+  if(scene)scene.traverse(o=>{
+   if(o.geometry)o.geometry.dispose();
+   if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}
+  });
+  if(renderer){renderer.dispose();renderer=null;}
+  scene=null;camera=null;fighters=[];particles=[];activeBattle=null;onComplete=null;finished=false;
+ }
 };
 window.DominionBattle=api;
