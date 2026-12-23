@@ -2,8 +2,10 @@
 import * as THREE from '/vendor/three.module.js';
 
 let renderer=null,scene=null,camera=null,frame=0,startedAt=0,activeBattle=null,onComplete=null,finished=false;
-let fighters=[],particles=[],resizeHandler=null,pointerDownHandler=null,pointerMoveHandler=null,pointerUpHandler=null,keyHandler=null;
-let dragging=false,lastPointerX=0,lastPointerY=0,lookYaw=-Math.PI/2,lookPitch=-0.035,playerSwingAt=-100,terrainType='plains';
+let fighters=[],particles=[],resizeHandler=null,pointerDownHandler=null,pointerMoveHandler=null,pointerUpHandler=null,keyHandler=null,keyUpHandler=null,lockChangeHandler=null,contextHandler=null;
+let keys=new Set(),lookYaw=-Math.PI/2,lookPitch=-0.035,playerSwingAt=-100,terrainType='plains';
+const playerPosition=new THREE.Vector3(-1.15,0,0);
+let playerHealth=100,blocking=false,playerDownAt=0,lastHudUpdate=0;
 const $=id=>document.getElementById(id);
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -176,7 +178,7 @@ function makeFighter(team,index,count){
  const startX=blue?-13:13,contactX=blue?-1.55:1.55,z=lane*2.45;
  root.position.set(startX,groundHeight(startX,z),z);
  root.rotation.y=blue?Math.PI/2:-Math.PI/2;
- const entry={root,body,rightArm,leftArm,legs,sword,shield,team,index,lane,startX,contactX,z,fallen:false,fallAt:11+index*.92+(blue?0:.38),seed:index*1.31+(blue?0:9),lastClash:-1};
+ const entry={root,body,rightArm,leftArm,legs,sword,shield,team,index,lane,startX,contactX,z,fallen:false,fallAt:24+index*.45+(blue?0:.25),seed:index*1.31+(blue?0:9),lastClash:-1,hp:3,deadAt:null,lastPlayerHit:-99,enemySwingAt:-99,lastClash:-1};
  fighters.push(entry);scene.add(root);
  return entry;
 }
@@ -209,37 +211,130 @@ function resize(){
  const host=$('battle-stage'),w=Math.max(320,host.clientWidth),h=Math.max(260,host.clientHeight);
  renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
 }
+function cameraForward(){
+ return new THREE.Vector3(-Math.sin(lookYaw),0,-Math.cos(lookYaw));
+}
+function updateHud(elapsed){
+ if(elapsed-lastHudUpdate<.12)return;
+ lastHudUpdate=elapsed;
+ const hp=$('battle-player-health'),fill=$('battle-player-health-fill'),enemies=$('battle-enemies-left');
+ if(hp)hp.textContent=Math.ceil(playerHealth)+' / 100';
+ if(fill)fill.style.width=clamp(playerHealth/100)*100+'%';
+ if(enemies)enemies.textContent=fighters.filter(f=>f.team==='defender'&&f.hp>0).length+' rakip kaldı';
+}
 function playerAttack(){
- if(!camera||!activeBattle)return;
- playerSwingAt=performance.now()/1000;
- const el=$('battle-caption');if(el)el.textContent='Kılıcını savuruyorsun…';
+ if(!camera||!activeBattle||playerHealth<=0)return;
+ const time=performance.now()/1000;
+ if(time-playerSwingAt<.48)return;
+ playerSwingAt=time;
+ const forward=cameraForward();
+ let target=null,best=Infinity;
+ for(const f of fighters){
+  if(f.team!=='defender'||f.hp<=0)continue;
+  const dx=f.root.position.x-playerPosition.x,dz=f.root.position.z-playerPosition.z;
+  const distance=Math.hypot(dx,dz);
+  if(distance>4.25||distance<.1)continue;
+  const facing=(dx*forward.x+dz*forward.z)/distance;
+  if(facing<.18)continue;
+  if(distance<best){best=distance;target=f;}
+ }
+ if(target){
+  target.hp=Math.max(0,target.hp-1);
+  target.hitAt=time-startedAt;
+  const hitX=target.root.position.x,hitZ=target.root.position.z;
+  addClashSpark(hitX,groundHeight(hitX,hitZ)+1.28,hitZ);
+  if(target.hp<=0){
+   target.deadAt=time-startedAt;
+   target.fallen=true;
+   addFallDust(hitX,hitZ);
+   $('battle-caption').textContent='Rakip asker etkisiz hale geldi. Diğer rakibe ilerle!';
+  }else{
+   $('battle-caption').textContent='İsabet! Rakip sendeledi. Birkaç darbe daha indir!';
+  }
+ }else{
+  $('battle-caption').textContent='Rakip menzil dışında. WASD ile yaklaş ve nişangâhı rakibe çevir.';
+ }
+}
+function setBlocking(value){
+ blocking=!!value;
+ const label=$('battle-caption');
+ if(blocking&&label)label.textContent='Kalkanını kaldırdın · sağ tıkı veya F tuşunu bırakınca savunma biter.';
+}
+function updatePlayerMovement(delta){
+ if(!camera)return;
+ if(playerHealth<=0)return;
+ const forward=cameraForward(),right=new THREE.Vector3(-forward.z,0,forward.x);
+ const x=(keys.has('KeyD')?1:0)-(keys.has('KeyA')?1:0);
+ const z=(keys.has('KeyW')?1:0)-(keys.has('KeyS')?1:0);
+ const wish=forward.multiplyScalar(z).add(right.multiplyScalar(x));
+ if(wish.lengthSq()>0){
+  wish.normalize();
+  const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight');
+  const speed=(sprint?9.2:6.2)*(blocking?.55:1);
+  playerPosition.addScaledVector(wish,delta*speed);
+  playerPosition.x=clamp(playerPosition.x,-49,49);
+  playerPosition.z=clamp(playerPosition.z,-37,37);
+ }
 }
 function installControls(){
  const canvas=$('battle-canvas');
- pointerDownHandler=e=>{dragging=true;lastPointerX=e.clientX;lastPointerY=e.clientY;if(e.button===0)playerAttack();};
+ pointerDownHandler=e=>{
+  e.preventDefault();
+  if(e.button===0){
+   if(document.pointerLockElement!==canvas&&canvas.requestPointerLock){
+    try{const result=canvas.requestPointerLock();if(result&&result.catch)result.catch(()=>{});}catch{}
+   }
+   playerAttack();
+  }else if(e.button===2)setBlocking(true);
+ };
+ pointerUpHandler=e=>{if(e.button===2)setBlocking(false);};
  pointerMoveHandler=e=>{
-  if(!dragging)return;
-  const dx=e.clientX-lastPointerX,dy=e.clientY-lastPointerY;lastPointerX=e.clientX;lastPointerY=e.clientY;
-  lookYaw-=dx*.0034;lookPitch=clamp(lookPitch-dy*.0025,-.55,.45);
+  if(document.pointerLockElement===canvas){
+   lookYaw-=e.movementX*.00245;
+   lookPitch=clamp(lookPitch-e.movementY*.0020,-.62,.48);
+  }
  };
- pointerUpHandler=()=>{dragging=false;};
  keyHandler=e=>{
-  if(!activeBattle||e.code!=='Space'||e.repeat)return;
-  if(e.target&&/INPUT|TEXTAREA|BUTTON/.test(e.target.tagName))return;
-  e.preventDefault();playerAttack();
+  if(!activeBattle)return;
+  if(['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','KeyF'].includes(e.code)){
+   keys.add(e.code);
+   if(e.code==='KeyF')setBlocking(true);
+  }
+  if(e.code==='Space'&&!e.repeat){
+   if(e.target&&/INPUT|TEXTAREA|BUTTON/.test(e.target.tagName))return;
+   e.preventDefault();playerAttack();
+  }
  };
+ keyUpHandler=e=>{
+  keys.delete(e.code);
+  if(e.code==='KeyF')setBlocking(false);
+ };
+ lockChangeHandler=()=>{
+  const locked=document.pointerLockElement===canvas;
+  const controls=$('battle-controls-text');
+  if(controls)controls.textContent=locked?'WASD: HAREKET · F / SAĞ TIK: KALKAN · SOL TIK / SPACE: SALDIRI':'SAVAŞA GİRMEK İÇİN EKRANA TIKLA · WASD: HAREKET · SOL TIK / SPACE: SALDIRI';
+ };
+ contextHandler=e=>e.preventDefault();
  canvas.addEventListener('pointerdown',pointerDownHandler);
- window.addEventListener('pointermove',pointerMoveHandler);
  window.addEventListener('pointerup',pointerUpHandler);
+ window.addEventListener('pointermove',pointerMoveHandler);
  window.addEventListener('keydown',keyHandler);
+ window.addEventListener('keyup',keyUpHandler);
+ document.addEventListener('pointerlockchange',lockChangeHandler);
+ canvas.addEventListener('contextmenu',contextHandler);
 }
 function removeControls(){
  const canvas=$('battle-canvas');
  if(canvas&&pointerDownHandler)canvas.removeEventListener('pointerdown',pointerDownHandler);
- if(pointerMoveHandler)window.removeEventListener('pointermove',pointerMoveHandler);
+ if(canvas&&contextHandler)canvas.removeEventListener('contextmenu',contextHandler);
  if(pointerUpHandler)window.removeEventListener('pointerup',pointerUpHandler);
+ if(pointerMoveHandler)window.removeEventListener('pointermove',pointerMoveHandler);
  if(keyHandler)window.removeEventListener('keydown',keyHandler);
- pointerDownHandler=pointerMoveHandler=pointerUpHandler=keyHandler=null;dragging=false;
+ if(keyUpHandler)window.removeEventListener('keyup',keyUpHandler);
+ if(lockChangeHandler)document.removeEventListener('pointerlockchange',lockChangeHandler);
+ if(document.pointerLockElement===canvas&&document.exitPointerLock)document.exitPointerLock();
+ pointerDownHandler=pointerMoveHandler=pointerUpHandler=pointerMoveHandler=keyHandler=keyUpHandler=lockChangeHandler=contextHandler=null;
+ keys.clear();blocking=false;
 }
 function phaseLabel(elapsed){
  if(elapsed<4)return 'Birlikler çatışma hattına ilerliyor';
@@ -250,10 +345,42 @@ function phaseLabel(elapsed){
 }
 function updateFighter(f,elapsed,delta,winner){
  const approach=smooth(elapsed/5.6);
- const x=mix(f.startX,f.contactX,approach);
- f.root.position.x=x;
+ const baseX=mix(f.startX,f.contactX,approach);
+ f.root.position.x=baseX;
  f.root.position.z=f.z+Math.sin(elapsed*1.6+f.seed)*.07*(elapsed<6?1:.18);
  f.root.position.y=groundHeight(f.root.position.x,f.root.position.z);
+
+ // A few defenders break formation and move toward the player when they get close.
+ if(f.team==='defender'&&f.index<4&&elapsed>5.2&&f.hp>0){
+  const dx=playerPosition.x-f.root.position.x,dz=playerPosition.z-f.root.position.z,distance=Math.hypot(dx,dz);
+  if(distance>1.72){
+   const step=Math.min(distance-1.72,delta*2.15);
+   f.root.position.x+=dx/distance*step;
+   f.root.position.z+=dz/distance*step;
+  }
+  f.root.rotation.y=Math.atan2(playerPosition.x-f.root.position.x,playerPosition.z-f.root.position.z);
+ }
+ const dx=playerPosition.x-f.root.position.x,dz=playerPosition.z-f.root.position.z,distance=Math.hypot(dx,dz);
+ if(f.hp<=0&&f.deadAt!==null){
+  const fall=smooth((elapsed-f.deadAt)/.9);
+  f.body.rotation.z=(f.team==='attacker'?-1:1)*fall*1.46;
+  f.body.rotation.x=fall*.12;
+  f.body.position.y=1-fall*.5;
+  f.rightArm.rotation.x=-.3-fall*.35;
+  f.leftArm.rotation.x=.15+fall*.3;
+  f.legs.forEach((leg,i)=>{leg.rotation.x=(i?1:-1)*fall*.5;});
+  return;
+ }
+ const loser=(winner==='attacker'&&f.team==='defender')||(winner==='defender'&&f.team==='attacker');
+ if(loser&&elapsed>f.fallAt){
+  const fall=smooth((elapsed-f.fallAt)/1.08);
+  if(!f.fallen){f.fallen=true;addFallDust(f.root.position.x,f.root.position.z);}
+  f.body.rotation.z=(f.team==='attacker'?-1:1)*fall*1.42;
+  f.body.rotation.x=fall*.12;f.body.position.y=1-fall*.48;
+  f.rightArm.rotation.x=-.35-fall*.35;f.leftArm.rotation.x=.15+fall*.25;
+  f.legs.forEach((leg,i)=>{leg.rotation.x=(i?1:-1)*fall*.45;});
+  return;
+ }
  if(elapsed<5.8){
   const step=Math.sin(elapsed*8+f.seed);
   f.body.position.y=1+Math.abs(step)*.07;
@@ -262,69 +389,66 @@ function updateFighter(f,elapsed,delta,winner){
   f.leftArm.rotation.x=.08;
   return;
  }
- const loser=(winner==='attacker'&&f.team==='defender')||(winner==='defender'&&f.team==='attacker');
- if(loser&&elapsed>f.fallAt){
-  const fall=smooth((elapsed-f.fallAt)/1.08);
-  if(!f.fallen&&fall>.02){f.fallen=true;addFallDust(f.root.position.x,f.root.position.z);}
-  f.body.rotation.z=(f.team==='attacker'?-1:1)*fall*1.42;
-  f.body.rotation.x=fall*.12;
-  f.body.position.y=1-fall*.48;
-  f.rightArm.rotation.x=-.35-fall*.35;
-  f.leftArm.rotation.x=.15+fall*.25;
-  f.legs.forEach((leg,i)=>{leg.rotation.x=(i?1:-1)*fall*.45;});
-  return;
+ // Enemies attack the player at close range. Holding F or right mouse reduces incoming hits.
+ if(f.team==='defender'&&distance<2.55&&elapsed-f.lastPlayerHit>1.55){
+  f.lastPlayerHit=elapsed;f.enemySwingAt=elapsed;
+  const damage=blocking?3:13;
+  playerHealth=Math.max(0,playerHealth-damage);
+  addClashSpark((f.root.position.x+playerPosition.x)*.5,groundHeight(f.root.position.x,f.root.position.z)+1.2,(f.root.position.z+playerPosition.z)*.5);
+  if(playerHealth<=0){playerDownAt=elapsed;$('battle-caption').textContent='Birlik arkadaşların seni koruyor. Yeniden ayağa kalkıyorsun…';}
+  else $('battle-caption').textContent=blocking?'Kalkan darbeyi karşıladı!':'Darbe aldın! F veya sağ tık ile kalkanını kaldır.';
  }
- const period=2.55;
- const phaseA=((elapsed-5.8+f.lane*.17+(f.team==='defender'?.88:0))%period+period)%period;
- let swing=0;
- if(phaseA<.22)swing=phaseA/.22;
- else if(phaseA<.48)swing=1-(phaseA-.22)/.26;
- const hitWindow=phaseA>.20&&phaseA<.34;
+ const period=2.2;
+ const phase=((elapsed-5.8+f.lane*.17+(f.team==='defender'?.52:0))%period+period)%period;
+ let swing=phase<.26?phase/.26:phase<.57?1-(phase-.26)/.31:0;
+ if(f.team==='defender'&&elapsed-f.enemySwingAt<.52)swing=Math.max(swing,Math.sin(Math.PI*clamp((elapsed-f.enemySwingAt)/.52)));
  f.rightArm.rotation.x=-.22+swing*1.75;
  f.rightArm.rotation.z=.05+swing*(f.team==='attacker'?.72:-.72);
  f.leftArm.rotation.x=-.15-swing*.45;
  f.leftArm.rotation.z=f.team==='attacker'?.08:-.08;
  f.body.rotation.x=-.035-swing*.08;
- const recoil=hitWindow?Math.sin((phaseA-.20)/.14*Math.PI):0;
+ const recoil=phase>.23&&phase<.38?Math.sin((phase-.23)/.15*Math.PI):0;
  f.body.rotation.z=(f.team==='attacker'?1:-1)*recoil*.12;
  const walk=Math.sin(elapsed*2.6+f.seed)*.035;
  f.body.position.y=1+walk;
  f.legs[0].rotation.x=Math.sin(elapsed*3+f.seed)*.08;
  f.legs[1].rotation.x=-Math.sin(elapsed*3+f.seed)*.08;
- if(hitWindow&&Math.floor(elapsed/period)!==f.lastClash){
+ if(phase>.22&&phase<.36&&Math.floor(elapsed/period)!==f.lastClash){
   f.lastClash=Math.floor(elapsed/period);
-  if(f.index%2===0){
-   const clashX=f.team==='attacker'?.12:-.12;
-   addClashSpark(f.root.position.x+clashX,groundHeight(f.root.position.x,f.z)+1.15,f.z+.05);
-  }
+  if(f.index%2===0)addClashSpark(f.root.position.x,groundHeight(f.root.position.x,f.z)+1.15,f.z+.05);
  }
 }
 function animate(){
  if(!renderer||!scene||!activeBattle)return;
- const elapsed=performance.now()/1000-startedAt,delta=Math.min(.05,renderer.info.render.frame?1/60:1/60);
- const duration=29,p=clamp(elapsed/duration);
+ const now=performance.now()/1000,elapsed=now-startedAt,delta=Math.min(.05,Math.max(.001,animate.last?now-animate.last:1/60));
+ animate.last=now;
+ const duration=38,p=clamp(elapsed/duration);
  $('battle-progress').style.width=(p*100).toFixed(1)+'%';
- $('battle-caption').textContent=phaseLabel(elapsed);
+ updatePlayerMovement(delta);
+ if(playerDownAt&&elapsed-playerDownAt>2.4){
+  playerHealth=65;playerDownAt=0;playerPosition.set(-1.15,0,0);
+  $('battle-caption').textContent='Yeniden savaşa katıldın. Rakiplere yaklaş!';
+ }
  for(const f of fighters)updateFighter(f,elapsed,delta,activeBattle.winner);
- const playerX=-17.5+Math.sin(elapsed*.8)*.08,playerZ=-2.6+Math.sin(elapsed*1.1)*.08;
- camera.position.set(playerX,groundHeight(playerX,playerZ)+1.68+Math.sin(elapsed*3.2)*.018,playerZ);
+ camera.position.set(playerPosition.x,groundHeight(playerPosition.x,playerPosition.z)+1.68+(playerHealth<=0?-.48:Math.sin(elapsed*3.2)*.018),playerPosition.z);
  camera.rotation.order='YXZ';camera.rotation.y=lookYaw;camera.rotation.x=lookPitch;
  const viewSword=camera.children.find(x=>x.userData.viewSword);
  if(viewSword){
-  const since=performance.now()/1000-playerSwingAt;
+  const since=now-playerSwingAt;
   const amount=since>=0&&since<.62?Math.sin(Math.PI*since/.62):0;
-  viewSword.rotation.x=-.15-amount*1.35;
-  viewSword.rotation.y=-.08+amount*.26;
-  viewSword.rotation.z=-.08-amount*.78;
-  viewSword.position.y=-.44+amount*.08;
+  viewSword.rotation.x=blocking?-.9:-.15-amount*1.35;
+  viewSword.rotation.y=blocking?.18:-.08+amount*.26;
+  viewSword.rotation.z=blocking?-.45:-.08-amount*.78;
+  viewSword.position.y=blocking?-.31:-.44+amount*.08;
  }
  for(let i=particles.length-1;i>=0;i--){
-  const p=particles[i];p.life-=1/60;
-  p.mesh.position.addScaledVector(p.velocity,1/60);p.velocity.y-=.018;
-  p.mesh.material.opacity=Math.max(0,p.life);
-  p.mesh.scale.multiplyScalar(.992);
-  if(p.life<=0){scene.remove(p.mesh);p.mesh.geometry.dispose();p.mesh.material.dispose();particles.splice(i,1);}
+  const particle=particles[i];particle.life-=delta;
+  particle.mesh.position.addScaledVector(particle.velocity,delta);particle.velocity.y-=.8*delta;
+  particle.mesh.material.opacity=Math.max(0,particle.life);
+  particle.mesh.scale.multiplyScalar(.992);
+  if(particle.life<=0){scene.remove(particle.mesh);particle.mesh.geometry.dispose();particle.mesh.material.dispose();particles.splice(i,1);}
  }
+ updateHud(elapsed);
  renderer.render(scene,camera);
  if(elapsed>=duration){$('battle-progress').style.width='100%';finish();return;}
  frame=requestAnimationFrame(animate);
@@ -335,8 +459,9 @@ function finish(){
 }
 const api={
  play(battle,done){
-  this.dispose();activeBattle=battle;onComplete=done;finished=false;fighters=[];particles=[];startedAt=performance.now()/1000;
+  this.dispose();activeBattle=battle;onComplete=done;finished=false;fighters=[];particles=[];startedAt=performance.now()/1000;animate.last=0;
   lookYaw=-Math.PI/2;lookPitch=-.035;playerSwingAt=-100;terrainType=battle.target?.terrain||'plains';
+  playerPosition.set(-1.15,0,0);playerHealth=100;blocking=false;playerDownAt=0;lastHudUpdate=0;
   const canvas=$('battle-canvas');
   try{
    renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
@@ -346,7 +471,7 @@ const api={
    scene=new THREE.Scene();
    const palette=terrainPalette(terrainType);scene.background=new THREE.Color(palette.sky);
    camera=new THREE.PerspectiveCamera(78,1,.08,180);
-   camera.position.set(-10.6,1.68,-2.6);camera.rotation.order='YXZ';camera.rotation.y=lookYaw;camera.rotation.x=lookPitch;
+   camera.position.set(playerPosition.x,groundHeight(playerPosition.x,playerPosition.z)+1.68,playerPosition.z);camera.rotation.order='YXZ';camera.rotation.y=lookYaw;camera.rotation.x=lookPitch;
    const hemi=new THREE.HemisphereLight(0xeaf1ee,0x4a4032,2.0);scene.add(hemi);
    const sun=new THREE.DirectionalLight(terrainType==='desert'?0xffe0b2:0xf2e9d6,2.35);
    sun.position.set(-22,32,-18);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);scene.add(sun);
