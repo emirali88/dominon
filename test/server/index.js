@@ -101,6 +101,7 @@ function income(kid){const base=Object.fromEntries(RES.map(r=>[r,0]));
 function tick(kid){G.processQueues(kid);const k=db.prepare('SELECT * FROM kingdoms WHERE id=?').get(kid);if(!k)return null;
   const dt=(now()-k.last_tick)/3600000,p=perHour(kid),cap=5000+owned(kid).length*500+G.capBonus(kid),u={};
   for(const r of RES)u[r]=Math.max(0,Math.min(cap,k[r]+p[r]*dt));
+  if(k.cheat_gold)u.gold=999999999;
   db.prepare('UPDATE kingdoms SET gold=?,food=?,wood=?,stone=?,iron=?,last_tick=? WHERE id=?').run(u.gold,u.food,u.wood,u.stone,u.iron,now(),kid);
   return{...k,...u,last_tick:now(),perHour:p,cap};}
 const pub=k=>({motto:k.motto,id:k.id,name:k.name,tag:k.tag,color1:k.color1,color2:k.color2,pattern:k.pattern,emblem:k.emblem,capital_id:k.capital_id,is_ai:!!k.is_ai,personality:k.personality||'defensive',era:k.era||1,reputation:k.reputation||50,tax_rate:k.tax_rate??10,happiness:k.happiness??75});
@@ -216,7 +217,7 @@ const online=()=>[...new Set([...wss.clients].map(c=>c.user.id))].length;
 function kState(ws){const k=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);if(!k)return null;
   const t=tick(k.id);ws.kid=k.id;
   const royalMessages=db.prepare('SELECT m.id,m.category,m.text,m.ts,k.name speaker,k.tag speaker_tag,k.is_ai speaker_ai FROM royal_messages m LEFT JOIN kingdoms k ON k.id=m.from_kingdom_id WHERE m.to_kingdom_id IS NULL OR m.to_kingdom_id=? ORDER BY m.ts DESC LIMIT 30').all(k.id);
-  return{kingdom:pub(t),res:Object.fromEntries(RES.map(r=>[r,Math.floor(t[r])])),perHour:t.perHour,cap:t.cap,territories:owned(k.id),royalMessages,worldStatus:worldStatus(),quests:syncDailyQuests(k.id),achievements:syncAchievements(k.id),chronicle:getChronicle(k.id),...G.snapshot(k.id),income:income(k.id),now:now()};}
+  return{kingdom:pub(t),res:Object.fromEntries(RES.map(r=>[r,Math.floor(t[r])])),cheats:{gold:!!t.cheat_gold},perHour:t.perHour,cap:t.cap,territories:owned(k.id),royalMessages,worldStatus:worldStatus(),quests:syncDailyQuests(k.id),achievements:syncAchievements(k.id),chronicle:getChronicle(k.id),...G.snapshot(k.id),income:income(k.id),now:now()};}
 function pushState(ws){const s=kState(ws);send(ws,{type:'state',state:s});}
 const CONQUEST_COST={gold:150,food:100,wood:50,stone:0,iron:0},COOLDOWN=3000;
 wss.on('connection',ws=>{
@@ -282,6 +283,22 @@ function handle(ws,m){
     const u=db.prepare('SELECT id,username,display_name,bio,avatar FROM users WHERE id=?').get(k.user_id),ids=owned(k.id);
     return send(ws,{type:'profile',data:{kingdom:{...pub(k),image:k.image,founded:k.created_at},ruler:{name:u.display_name||u.username,bio:u.bio,avatar:u.avatar},
       stats:{territories:ids.length,pop:ids.reduce((a,i)=>a+cell(i).pop,0),units:db.prepare('SELECT COALESCE(SUM(count),0) n FROM units WHERE kingdom_id=?').get(k.id).n,online:[...wss.clients].some(c=>c.user.id===k.user_id)}}});}
+  if(m.type==='cheat_code'){
+    if(limited('cheat'+ws.user.id,5,10000))return send(ws,{type:'error',error:'Kod denemeleri için biraz bekle.'});
+    const code=typeof m.code==='string'?m.code.trim().toLocaleLowerCase('tr-TR'):'';
+    if(code!=='sevimsiz')return send(ws,{type:'error',error:'Kod geçersiz.'});
+    const k=db.prepare('SELECT id,cheat_gold,cheat_gold_restore FROM kingdoms WHERE user_id=?').get(ws.user.id);
+    if(!k)return send(ws,{type:'error',error:'Önce krallık kur.'});
+    const active=!k.cheat_gold;
+    if(active){
+      db.prepare('UPDATE kingdoms SET cheat_gold=1,cheat_gold_restore=gold,gold=999999999,last_tick=? WHERE id=?').run(now(),k.id);
+    }else{
+      db.prepare('UPDATE kingdoms SET gold=COALESCE(cheat_gold_restore,gold),cheat_gold=0,cheat_gold_restore=NULL,last_tick=? WHERE id=?').run(now(),k.id);
+    }
+    send(ws,{type:'cheat_result',active});
+    pushState(ws);
+    return;
+  }
   if(!ws.kid&&!db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id))return send(ws,{type:'error',error:'Önce krallık kur.'});
   if(m.type==='sync')return pushState(ws);
   if(m.type==='claim_quest'){

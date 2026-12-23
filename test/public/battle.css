@@ -73,3 +73,28 @@
  .battle-footer{padding:9px;align-items:flex-start;flex-direction:column;gap:7px}.battle-footer>span{font-size:10px}.battle-footer>div{width:100%}.battle-footer button{flex:1;padding:8px}
 }
 @media(prefers-reduced-motion:reduce){.battle-loader,.battle-loading-track i{animation:none}.battle-result{animation:none}.battle-progress-track i{transition:none}}
+
+/* First-person melee HUD */
+#battle-canvas{touch-action:none;cursor:crosshair}
+.battle-crosshair{
+ position:absolute;z-index:2;left:50%;top:50%;width:19px;height:19px;
+ transform:translate(-50%,-50%);pointer-events:none;opacity:.8;
+}
+.battle-crosshair::before,.battle-crosshair::after{
+ content:"";position:absolute;left:50%;top:50%;background:rgba(244,235,214,.9);
+ box-shadow:0 0 5px rgba(0,0,0,.9);transform:translate(-50%,-50%);
+}
+.battle-crosshair::before{width:2px;height:19px}
+.battle-crosshair::after{width:19px;height:2px}
+.battle-controls{
+ position:absolute;z-index:3;left:50%;bottom:clamp(58px,8vh,82px);transform:translateX(-50%);
+ padding:9px 15px;border:1px solid rgba(225,207,169,.28);border-radius:8px;
+ background:rgba(5,11,15,.7);backdrop-filter:blur(7px);color:#f1e4c7;
+ font:700 10px var(--fh);letter-spacing:.12em;text-align:center;white-space:nowrap;
+ pointer-events:none;text-shadow:0 2px 8px #000;
+}
+.battle-controls i{margin:0 8px;color:#d7b979;font-style:normal}
+@media(max-width:720px){
+ .battle-controls{bottom:70px;max-width:calc(100% - 24px);white-space:normal;font-size:8px;line-height:1.5}
+ .battle-crosshair{width:15px;height:15px}.battle-crosshair::before{height:15px}.battle-crosshair::after{width:15px}
+}
