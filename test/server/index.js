@@ -339,7 +339,7 @@ function handle(ws,m){
         const open=db.prepare("SELECT id FROM diplomacy_offers WHERE from_id=? AND to_id=? AND status='pending' AND expires_at>?").get(mine.id,target,now());
         if(open)return send(ws,{type:'error',error:'Bu krallığa zaten bekleyen bir teklif gönderdin.'});
         const message=action==='alliance'?'Krallıklarımız arasında karşılıklı savunma ve dostluk anlaşması öneriyoruz.':'Krallıklarımız arasında düzenli ticaret yolları açmayı öneriyoruz.';
-        const offerId=db.prepare('INSERT INTO diplomacy_offers(from_id,to_id,kind,status,message,created_at,expires_at) VALUES(?,?,?,'pending',?,?,?)').run(mine.id,target,action,message,now(),now()+86400000).lastInsertRowid;
+        const offerId=db.prepare("INSERT INTO diplomacy_offers(from_id,to_id,kind,status,message,created_at,expires_at) VALUES(?,?,?,'pending',?,?,?)").run(mine.id,target,action,message,now(),now()+86400000).lastInsertRowid;
         if(other.is_ai){
           const bonus=other.personality==='diplomatic'?18:other.personality==='industrialist'?10:other.personality==='defensive'?5:-8;
           const threshold=action==='alliance'?58:42,accepted=rel.relation+bonus>=threshold;
@@ -516,7 +516,7 @@ function worldPulse(){
       if(rel.status==='neutral'&&rel.relation>=48&&['diplomatic','industrialist'].includes(ai.personality)&&Math.random()<.10){
         const kind=ai.personality==='diplomatic'?'alliance':'trade';
         const msg=kind==='alliance'?'Krallıklarımız arasında dostluk ve karşılıklı destek anlaşması öneriyoruz.':'Üretim fazlamızı paylaşacağımız bir ticaret anlaşması öneriyoruz.';
-        db.prepare('INSERT INTO diplomacy_offers(from_id,to_id,kind,status,message,created_at,expires_at) VALUES(?,?,?,'pending',?,?,?)').run(ai.id,player.id,kind,msg,now(),now()+86400000);
+        db.prepare("INSERT INTO diplomacy_offers(from_id,to_id,kind,status,message,created_at,expires_at) VALUES(?,?,?,'pending',?,?,?)").run(ai.id,player.id,kind,msg,now(),now()+86400000);
         addRoyalMessage(ai.id,player.id,'diplomacy',kind==='alliance'?'Majesteleri, ittifak teklifimizi değerlendirmenizi bekliyoruz.':'Majesteleri, ticaret anlaşması teklifimizi sarayınıza iletiyoruz.');
       }
     }
