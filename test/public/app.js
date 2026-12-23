@@ -191,7 +191,10 @@ function startConquestBattle(id){
   if(battlePending)return;
   const c=cells[id];if(!c)return;
   battlePending=true;
-  $('#battle-screen').classList.remove('hidden');
+  const battleScreen=$('#battle-screen');
+  battleScreen.classList.remove('hidden');
+  // Request browser fullscreen from the user's Fetih click; the CSS overlay remains full-viewport if denied.
+  if(battleScreen.requestFullscreen&&!document.fullscreenElement)battleScreen.requestFullscreen().catch(()=>{});
   $('#battle-loading').classList.remove('hidden');
   $('#battle-stage').classList.add('hidden');
   $('#battle-heading').textContent=c.n;
@@ -249,6 +252,7 @@ function closeBattle(){
   if(battlePending)return;
   if(window.DominionBattle)window.DominionBattle.dispose();
   $('#battle-screen').classList.add('hidden');
+  if(document.fullscreenElement===$('#battle-screen'))document.exitFullscreen().catch(()=>{});
   $('#battle-canvas').style.display='block';
 }
 $('#battle-close').onclick=closeBattle;
