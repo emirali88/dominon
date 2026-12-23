@@ -420,18 +420,70 @@ function handle(ws,m){
       db.prepare(pend[0]).run(...pend[1]);G.audit(k.id,m.type,{tid,m:m.building||m.unit,n:m.count,cost});return null;})();
     if(res)return send(ws,{type:'error',error:res});return pushState(ws);}
   if(m.type==='conquer'){
-    const id=m.territory,c=Number.isInteger(id)&&cell(id);if(!c||!c.land)return send(ws,{type:'error',error:'Geçersiz bölge.'});
-    const res=db.transaction(()=>{
-      const t=tick(ws.kid=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id).id);
-      if(now()-t.last_action<COOLDOWN)return'Biraz bekle.';
-      const tr=db.prepare('SELECT owner_id FROM territories WHERE id=?').get(id);
-      if(tr.owner_id)return tr.owner_id===t.id?'Bu bölge zaten senin.':'Bu bölge başka krallığa ait; savaş sistemi Aşama 4\'te eklenecek.';
-      if(!c.nb.some(n=>cell(n).land&&db.prepare('SELECT 1 FROM territories WHERE id=? AND owner_id=?').get(n,t.id)))return'Sadece sınırındaki bölgeleri alabilirsin.';
-      for(const r of RES)if(t[r]<CONQUEST_COST[r])return'Yetersiz kaynak.';
-      db.prepare('UPDATE kingdoms SET gold=gold-?,food=food-?,wood=wood-?,last_action=? WHERE id=?').run(CONQUEST_COST.gold,CONQUEST_COST.food,CONQUEST_COST.wood,now(),t.id);
-      db.prepare('UPDATE territories SET owner_id=?,captured_at=? WHERE id=?').run(t.id,now(),id);G.audit(t.id,'expand',{territory:id,name:c.name});return null;})();
-    if(res)return send(ws,{type:'error',error:res});
-    pushState(ws);return bcast({type:'ownership',changes:[{id,owner_id:ws.kid}]});}
+    const id=m.territory,c=Number.isInteger(m.territory)&&cell(id);
+    if(!c||!c.land)return send(ws,{type:'error',error:'Geçersiz bölge.'});
+    const outcome=db.transaction(()=>{
+      const mine=db.prepare('SELECT id FROM kingdoms WHERE user_id=?').get(ws.user.id);
+      if(!mine)return {error:'Önce krallık kur.'};
+      const t=tick(ws.kid=mine.id),tr=db.prepare('SELECT owner_id FROM territories WHERE id=?').get(id);
+      if(now()-t.last_action<COOLDOWN)return {error:'Yeni sefer için biraz bekle.'};
+      if(!tr)return {error:'Bölge bulunamadı.'};
+      if(tr.owner_id)return {error:tr.owner_id===t.id?'Bu bölge zaten senin.':'Bu bölge başka bir krallığa ait; ona saldırmak için savaş ilan etmelisin.'};
+      const neighbors=c.nb.filter(n=>cell(n)?.land&&db.prepare('SELECT 1 FROM territories WHERE id=? AND owner_id=?').get(n,t.id));
+      if(!neighbors.length)return {error:'Sadece sınırındaki bölgelerde sefer yapabilirsin.'};
+      for(const r of RES)if(t[r]<CONQUEST_COST[r])return {error:'Sefer için yeterli kaynak yok.'};
+
+      // Border volunteers form a small expedition even before the first barracks.
+      // Trained units stationed on adjacent owned territories add their real server-side power.
+      const armyRows=db.prepare('SELECT territory_id t,unit,count FROM units WHERE kingdom_id=? AND territory_id IN ('+neighbors.map(()=>'?').join(',')+') AND count>0').all(t.id,...neighbors);
+      const armyPower=armyRows.reduce((sum,row)=>sum+row.count*(G.UNITS[row.unit].atk+G.UNITS[row.unit].def)*G.UNITS[row.unit].hp/100,0);
+      const armyCount=armyRows.reduce((sum,row)=>sum+row.count,0);
+      const volunteers=Math.max(4,Math.min(8,Math.ceil((c.pop||400)/170)));
+      const terrainBonus={mountain:18,snow:20,forest:8,desert:4,lake:10,plains:0}[c.terrain]||0;
+      const attackPower=Math.round(18+volunteers*8+armyPower);
+      const defensePower=Math.round(c.defense*.8+c.strategic*6+(c.pop||0)/250+terrainBonus);
+      const won=attackPower>=defensePower;
+      const cost=CONQUEST_COST;
+      db.prepare('UPDATE kingdoms SET gold=gold-?,food=food-?,wood=wood-?,last_action=? WHERE id=?')
+        .run(cost.gold,cost.food,cost.wood,now(),t.id);
+
+      let losses=0;
+      if(armyCount){
+        const lossRate=won?Math.min(.20,.035+defensePower/Math.max(1,attackPower)*.14):Math.min(.55,.22+defensePower/Math.max(1,attackPower)*.2);
+        losses=Math.min(armyCount,Math.ceil(armyCount*lossRate));
+        for(const row of armyRows){
+          if(!losses)break;
+          const lost=Math.min(losses,row.count);
+          db.prepare('UPDATE units SET count=count-? WHERE kingdom_id=? AND territory_id=? AND unit=?').run(lost,t.id,row.t,row.unit);
+          losses-=lost;
+        }
+        losses=armyCount-armyRows.reduce((sum,row)=>sum+Math.max(0,row.count),0);
+        db.prepare('DELETE FROM units WHERE count<=0').run();
+      }
+
+      if(won){
+        db.prepare('UPDATE territories SET owner_id=?,captured_at=? WHERE id=?').run(t.id,now(),id);
+        G.audit(t.id,'expand',{territory:id,name:c.name,attackPower,defensePower,armyCount,losses});
+        addRoyalMessage(null,t.id,'war',c.name+' bölgesinde sefer başarıyla tamamlandı. Yeni topraklar krallığımıza katıldı.');
+      }else{
+        G.audit(t.id,'battle_defeat',{territory:id,name:c.name,attackPower,defensePower,armyCount,losses});
+        addRoyalMessage(null,t.id,'war',c.name+' seferi başarısız oldu. Birliklerimiz yeniden düzenleniyor.');
+      }
+      return {won,kingdom:t,armyCount,volunteers,attackPower,defensePower,losses,neighbors};
+    });
+    if(outcome.error)return send(ws,{type:'error',error:outcome.error});
+    const battle={
+      target:{id,name:c.name,terrain:c.terrain,pop:c.pop,strategic:c.strategic,defense:c.defense},
+      attacker:{id:outcome.kingdom.id,name:outcome.kingdom.name,tag:outcome.kingdom.tag,color1:outcome.kingdom.color1,color2:outcome.kingdom.color2,units:outcome.armyCount+outcome.volunteers,army:outcome.armyCount,volunteers:outcome.volunteers,power:outcome.attackPower},
+      defender:{name:'Bölge Muhafızları',color1:'#765344',color2:'#d5c19b',units:Math.max(4,Math.ceil(outcome.defensePower/9)),power:outcome.defensePower},
+      winner:outcome.won?'attacker':'defender',captured:outcome.won,losses:outcome.losses,
+      attackerRemaining:Math.max(0,outcome.armyCount-outcome.losses)+outcome.volunteers
+    };
+    send(ws,{type:'battle_result',battle});
+    pushState(ws);
+    if(outcome.won)bcast({type:'ownership',changes:[{id,owner_id:outcome.kingdom.id}]});
+    return;
+  }
 }
 
 function worldPulse(){
