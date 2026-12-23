@@ -77,7 +77,7 @@ function onMsg(m){switch(m.type){
  case'saved':toast('Kaydedildi.',true);if(m.what==='profile'){me.name=m.name;me.bio=m.bio;if(m.avatar!==undefined)me.avatar=m.avatar;pendAv=undefined;if(state)renderTop();}else{pendImg=undefined;profWant='own';send({type:'profile',kingdom_id:state.kingdom.id});}break;
  case'profile':if(profWant==='own'&&state&&m.data.kingdom.id===state.kingdom.id){profWant=null;ownImage=m.data.kingdom.image;if(viewName==='settings')renderView();}else showProfile(m.data);break;
  case'rankings':rankRows=m.rows;if(viewName==='rank')renderView();break;
- case'cheat_result':toast(m.active?'Altın kodu etkinleştirildi.':'Altın eski miktarına döndürüldü.',true);break;
+ case'cheat_result':toast(m.active?'Tüm kaynaklar sınırsız oldu.':'Tüm kaynaklar eski miktarlarına döndürüldü.',true);break;
  case'error':if(battlePending)battleFailure(m.error);toast(m.error);$('#cerr').textContent=m.error;break;}}
 /* ---------- chat ---------- */
 function addChat(m){const d=$('#chat');d.insertAdjacentHTML('beforeend',`<div><b>${esc(m.name)}</b> ${esc(m.text)}</div>`);d.scrollTop=1e9;}
@@ -306,7 +306,7 @@ function renderSettings(){const el=$('#view'),close=`<button class="ibtn" onclic
   else if(setTab==='account')h+=`<div class="form"><p class="hint">Giriş ekranı yok: bu tarayıcı hesabınıza otomatik bağlıdır. Başka bir tarayıcıda veya bilgisayarda devam etmek için aşağıdaki <b>kurtarma kodunu</b> saklayın. Kodu kimseyle paylaşmayın; kodu bilen hesabınıza girebilir.</p>
     <label>Kurtarma kodunuz<input id="recCode" readonly value="${esc(me.recovery||'')}"></label><button id="recCopy">Kodu kopyala</button>
     <label style="margin-top:14px">Başka bir hesabı kodla aç<input id="recIn" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label><button id="recGo">Bu kodla devam et</button><div class="err" id="recErr"></div></div>`;
-  else h+=`<div class="form cheat-panel"><h3>Kraliyet kodları</h3><p class="hint">Kod alanına özel kodunu yaz. Aynı kodu ikinci kez girersen etki kapanır ve altın, kodu açmadan önceki miktarına döner.</p><label>Oyun kodu<input id="cheatCode" maxlength="40" autocomplete="off" placeholder="Kodu buraya yaz"></label><button class="primary" id="cheatApply">Kodu etkinleştir</button><p class="hint" id="cheatStatus">${state.cheats&&state.cheats.gold?'Altın modu şu anda AÇIK.':'Altın modu şu anda kapalı.'}</p></div>`;
+  else h+=`<div class="form cheat-panel"><h3>Kraliyet kodları</h3><p class="hint">sevimsiz kodu tüm kaynakları sınırsız yapar. Aynı kodu tekrar girersen kapanır ve altın, yiyecek, odun, taş ve demir önceki miktarlarına döner.</p><label>Oyun kodu<input id="cheatCode" maxlength="40" autocomplete="off" placeholder="Kodu buraya yaz"></label><button class="primary" id="cheatApply">Kodu etkinleştir / kapat</button><p class="hint" id="cheatStatus">${state.cheats&&state.cheats.resources?'Tüm kaynaklar şu anda SINIRSIZ.':'Sınırsız kaynak modu kapalı.'}</p></div>`;
   el.innerHTML=h;el.querySelectorAll('.stabs button').forEach(b=>b.onclick=()=>{setTab=b.dataset.t;renderSettings();});
   const $$=s=>el.querySelector(s);
   if(setTab==='profile'){$$('#avBtn').onclick=()=>pickImage(160,d=>{pendAv=d;renderSettings();});$$('#avDel').onclick=()=>{pendAv='';renderSettings();};

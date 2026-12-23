@@ -98,3 +98,26 @@
  .battle-controls{bottom:70px;max-width:calc(100% - 24px);white-space:normal;font-size:8px;line-height:1.5}
  .battle-crosshair{width:15px;height:15px}.battle-crosshair::before{height:15px}.battle-crosshair::after{width:15px}
 }
+
+
+/* Player-controlled first-person HUD */
+.battle-player-hud{
+ position:absolute;z-index:4;left:clamp(14px,2vw,28px);bottom:clamp(105px,15vh,145px);
+ width:min(245px,calc(100% - 28px));padding:12px 14px;
+ border:1px solid rgba(230,205,158,.34);border-radius:10px;
+ background:rgba(5,12,17,.76);box-shadow:0 8px 28px rgba(0,0,0,.3);
+ backdrop-filter:blur(8px);pointer-events:none;
+}
+.battle-player-title{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#f1e6d0;font-size:12px}
+.battle-player-title b{color:#e1c68f;font:700 10px var(--fh);letter-spacing:.18em}
+.battle-player-title span{font-variant-numeric:tabular-nums}
+.battle-player-health-track{height:7px;margin:8px 0 6px;overflow:hidden;border-radius:99px;background:rgba(255,255,255,.13)}
+.battle-player-health-track i{display:block;width:100%;height:100%;border-radius:99px;background:linear-gradient(90deg,#a64f3e,#d9ac66);transition:width .14s ease}
+.battle-player-hud small{color:#d2d9d8;font-size:10px}
+.battle-controls{bottom:clamp(58px,8vh,82px);max-width:calc(100% - 300px);white-space:normal;line-height:1.5}
+#battle-canvas{cursor:crosshair}
+@media(max-width:720px){
+ .battle-player-hud{left:9px;bottom:105px;width:180px;padding:8px 10px}
+ .battle-player-title{font-size:10px}.battle-player-title b{font-size:8px}
+ .battle-controls{bottom:70px;max-width:calc(100% - 18px)}
+}
