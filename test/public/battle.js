@@ -1,14 +1,13 @@
 // DOMINION — original, stylised 3D frontier battle scene.
 // The scene uses procedural low-poly horses, riders, banners and mountain terrain.
 // No third-party character or weapon meshes are bundled.
-const THREE_URL='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
-let THREE=null,renderer=null,scene=null,camera=null,actors=[],dust=[],frame=0,startedAt=0,finishAt=0,activeBattle=null,onComplete=null,finished=false,resizeHandler=null,fallbackTimer=null;
+import * as THREE from '/vendor/three.module.js';
+let renderer=null,scene=null,camera=null,actors=[],dust=[],frame=0,startedAt=0,activeBattle=null,onComplete=null,finished=false,resizeHandler=null;
 const clamp=(v,a=0,b=1)=>Math.max(a,Math.min(b,v));
 const mix=(a,b,t)=>a+(b-a)*t;
 const smooth=t=>{t=clamp(t);return t*t*(3-2*t);};
 const $=id=>document.getElementById(id);
-const threePromise=import(THREE_URL).then(mod=>(THREE=mod)).catch(()=>null);
-function mat(color,roughness=.82,metalness=.02){return new THREE.MeshStandardMaterial({color,roughness,metalness,flatShading:true});}
+function mat(color,roughness=.82,metalness=.02){return new THREE.MeshStandardMaterial({color,roughness,metalness,flatShading:false});}
 function addMesh(parent,geometry,material,x=0,y=0,z=0){const m=new THREE.Mesh(geometry,material);m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;}
 function makeBanner(parent,color,x,y,z,scale=1){
   const pole=addMesh(parent,new THREE.CylinderGeometry(.035,.045,2.15,6),mat(0x4c3524),x,y,z);
@@ -31,6 +30,10 @@ function makeHorse(color,team,index){
   const earR=addMesh(root,new THREE.ConeGeometry(.085,.34,5),dark,.16,2.37,1.11);earR.rotation.z=.22;
   const tail=addMesh(root,new THREE.ConeGeometry(.17,.74,7),mane,0,1.26,-1.05);tail.rotation.x=-.38;
   const saddle=addMesh(root,new THREE.BoxGeometry(.62,.16,.74),leather,0,1.58,-.02);
+  for(const side of [-1,1]){
+    addMesh(root,new THREE.SphereGeometry(.055,10,8),mat(0x171513),side*.235,2.14,1.31);
+    addMesh(root,new THREE.SphereGeometry(.035,8,6),dark,side*.105,1.99,1.56);
+  }
   const legs=[];
   for(const sx of [-.37,.37])for(const sz of [-.72,.72]){
     const pivot=new THREE.Group();pivot.position.set(sx,.86,sz);root.add(pivot);
@@ -56,7 +59,7 @@ function makeHorse(color,team,index){
   makeBanner(rider,team==='a'?0xe0bd70:0xc7d2d7,.42,.65,-.08,.72);
   root.rotation.y=team==='a'?Math.PI/2:-Math.PI/2;
   root.scale.setScalar(index%2?.88:1);
-  root.userData={team,index,legs,tail,homeX:team==='a'?-19:19,homeZ:(index-1.5)*4.5,seed:index*1.7+(team==='a'?0:4),banner:null};
+  root.userData={team,index,legs,tail,homeX:team==='a'?-21:21,homeZ:(index-2.5)*3.6,seed:index*1.7+(team==='a'?0:4),banner:null};
   root.position.set(root.userData.homeX,.04,root.userData.homeZ);
   actors.push(root);scene.add(root);
 }
@@ -74,7 +77,7 @@ function makeFootGuard(team,index){
     leg.rotation.z=side*.05;
   }
   makeBanner(root,blue?0xe0bd70:0xc7d2d7,.33,1.75,-.03,.65);
-  root.userData={team,index,homeX:blue?-17:17,homeZ:(index-1)*6-3,seed:index*2.4+(blue?1:5)};
+  root.userData={team,index,homeX:blue?-18:18,homeZ:(index-3.5)*3.4,seed:index*2.4+(blue?1:5)};
   root.position.set(root.userData.homeX,0,root.userData.homeZ);
   root.rotation.y=blue?Math.PI/2:-Math.PI/2;
   actors.push(root);scene.add(root);
@@ -125,8 +128,8 @@ function buildWorld(battle){
     if(Math.abs(x)<13&&Math.abs(z)<11)continue;
     addRock(x,z,.35+(i%4)*.18,i%2?0x68756b:0x7b827b);
   }
-  for(let i=0;i<4;i++){makeHorse(i%2?0x80543a:0x4f3c32,'a',i);makeHorse(i%2?0x5b4540:0x8c8b83,'b',i);}
-  for(let i=0;i<3;i++){makeFootGuard('a',i);makeFootGuard('b',i);}
+  for(let i=0;i<6;i++){makeHorse(i%2?0x80543a:0x4f3c32,'a',i);makeHorse(i%2?0x5b4540:0x8c8b83,'b',i);}
+  for(let i=0;i<8;i++){makeFootGuard('a',i);makeFootGuard('b',i);}
   // Dust is made from soft spheres, not impact or injury effects.
   const dustMat=new THREE.MeshBasicMaterial({color:0xd7c7a4,transparent:true,opacity:.23});
   for(let i=0;i<28;i++){
@@ -158,7 +161,6 @@ function actorTarget(actor,p,battle){
 }
 function finish(){
   if(finished)return;finished=true;
-  if(fallbackTimer){clearTimeout(fallbackTimer);fallbackTimer=null;}
   if(typeof onComplete==='function')onComplete();
 }
 function animate(){
@@ -174,48 +176,45 @@ function animate(){
     actor.rotation.z=Math.sin(elapsed*3+data.seed)*.018;
     if(horse)horse.forEach((leg,i)=>{leg.rotation.x=Math.sin(elapsed*10+data.seed+i*Math.PI*.5)*(.18+p*.42);});
     if(data.tail)data.tail.rotation.x=-.38+Math.sin(elapsed*4+data.seed)*.12;
+    actor.traverse(node=>{if(node.userData.wave)node.rotation.z=Math.sin(elapsed*2.2+data.seed)*.07;});
   }
+  camera.position.x=Math.sin(elapsed*.16)*3.2;
+  camera.position.y=mix(29,22,smooth(p));
+  camera.position.z=mix(55,41,smooth(p));
   dust.forEach(d=>{d.mesh.position.x+=Math.sin(elapsed*.6+d.seed)*.006;d.mesh.position.y=.35+Math.abs(Math.sin(elapsed*1.3+d.seed))*.75;});
   if(p>.86)camera.position.x=mix(camera.position.x,activeBattle.winner==='attacker'?-5:5,.012);
   camera.lookAt(0,1,0);renderer.render(scene,camera);
   if(elapsed>=duration){$('battle-progress').style.width='100%';finish();return;}
   frame=requestAnimationFrame(animate);
 }
-function drawFallback(){
-  const canvas=$('battle-canvas'),ctx=canvas.getContext('2d');
-  const w=canvas.clientWidth||900,h=canvas.clientHeight||520,dpr=Math.min(window.devicePixelRatio||1,1.5);
-  canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr);
-  ctx.fillStyle='#9bafb3';ctx.fillRect(0,0,w,h);
-  ctx.fillStyle='#68776f';ctx.beginPath();ctx.moveTo(0,h*.68);for(let x=0;x<=w;x+=35)ctx.lineTo(x,h*(.42+Math.sin(x*.018)*.1));ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.fill();
-  for(let i=0;i<9;i++){const x=i*w/8;ctx.fillStyle=i%2?'#77817b':'#616d6b';ctx.beginPath();ctx.moveTo(x-70,h*.52);ctx.lineTo(x,h*.15+(i%3)*14);ctx.lineTo(x+75,h*.52);ctx.closePath();ctx.fill();}
-  ctx.fillStyle='#586b49';ctx.fillRect(0,h*.68,w,h*.32);
-  ctx.font='bold 16px Georgia';ctx.fillStyle='#f0e2c5';ctx.textAlign='center';
-  ctx.fillText('3B sahne bu tarayıcıda açılamadı · Sefer sonucu sunucuda güvenle hesaplandı',w/2,h-26);
-}
 const api={
   play(battle,done){
-    this.dispose();activeBattle=battle;onComplete=done;finished=false;actors=[];dust=[];startedAt=performance.now();
-    threePromise.then(mod=>{
-      if(finished||!activeBattle)return;
-      if(!mod){drawFallback();$('battle-caption').textContent='3B motor kullanılamıyor; sonuç hazır.';fallbackTimer=setTimeout(finish,5200);return;}
-      try{
-        const canvas=$('battle-canvas');
-        renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));
-        renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-        renderer.outputColorSpace=THREE.SRGBColorSpace;
-        buildWorld(battle);resize();
-        resizeHandler=resize;window.addEventListener('resize',resizeHandler);
-        frame=requestAnimationFrame(animate);
-      }catch(error){
-        console.warn('Battle 3D fallback:',error);drawFallback();$('battle-caption').textContent='3B sahne bu cihazda açılamadı; sonuç korunuyor.';fallbackTimer=setTimeout(finish,5200);
-      }
-    });
+    this.dispose();
+    activeBattle=battle;onComplete=done;finished=false;actors=[];dust=[];startedAt=performance.now();
+    try{
+      const canvas=$('battle-canvas');
+      renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
+      renderer.shadowMap.enabled=true;
+      renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+      renderer.outputColorSpace=THREE.SRGBColorSpace;
+      renderer.toneMapping=THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure=1.08;
+      buildWorld(battle);
+      resize();
+      resizeHandler=resize;
+      window.addEventListener('resize',resizeHandler);
+      frame=requestAnimationFrame(animate);
+    }catch(error){
+      console.error('DOMINION 3D battle could not start:',error);
+      $('battle-status').textContent='3D görüntü başlatılamadı';
+      $('battle-caption').textContent='Bu tarayıcıda WebGL etkin olmalı. Sefer sonucu sunucuda korunuyor.';
+      finish();
+    }
   },
   skip(){finish();},
   dispose(){
     if(frame)cancelAnimationFrame(frame);frame=0;
-    if(fallbackTimer){clearTimeout(fallbackTimer);fallbackTimer=null;}
     if(resizeHandler){window.removeEventListener('resize',resizeHandler);resizeHandler=null;}
     if(scene)scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});
     if(renderer){renderer.dispose();renderer=null;}
