@@ -450,14 +450,15 @@ function handle(ws,m){
       let losses=0;
       if(armyCount){
         const lossRate=won?Math.min(.20,.035+defensePower/Math.max(1,attackPower)*.14):Math.min(.55,.22+defensePower/Math.max(1,attackPower)*.2);
-        losses=Math.min(armyCount,Math.ceil(armyCount*lossRate));
+        const requestedLosses=Math.min(armyCount,Math.ceil(armyCount*lossRate));
+        let remainingLosses=requestedLosses;
         for(const row of armyRows){
-          if(!losses)break;
-          const lost=Math.min(losses,row.count);
+          if(!remainingLosses)break;
+          const lost=Math.min(remainingLosses,row.count);
           db.prepare('UPDATE units SET count=count-? WHERE kingdom_id=? AND territory_id=? AND unit=?').run(lost,t.id,row.t,row.unit);
-          losses-=lost;
+          remainingLosses-=lost;
         }
-        losses=armyCount-armyRows.reduce((sum,row)=>sum+Math.max(0,row.count),0);
+        losses=requestedLosses;
         db.prepare('DELETE FROM units WHERE count<=0').run();
       }
 
