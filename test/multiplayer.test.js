@@ -32,8 +32,14 @@ const until=async(fn,ms=5000)=>{const end=Date.now()+ms;while(Date.now()<end){if
   const far=land.find(c=>Math.hypot(c.x-land[0].x,c.y-land[0].y)>600);B.send(JSON.stringify(kd('Bobia'+s,'BOB',far.id)));await until(()=>last(B,'state')?.state?.kingdom?.name==='Bobia'+s);
   ok(last(B,'state').state?.kingdom?.name==='Bobia'+s,'kingdom B created');
   const st=()=>last(A,'state').state;A.send(JSON.stringify({type:'conquer',territory:far.id}));await until(()=>!!last(A,'error'));ok(!!last(A,'error'),'cannot conquer owned/non-adjacent territory');
-  const nb=w.cells[land[0].id].nb.find(n=>w.cells[n].t!=='ocean'&&w.cells[n].t!=='lake');A.send(JSON.stringify({type:'conquer',territory:nb}));await until(()=>st()?.territories?.includes(nb));
-  ok(st().territories.includes(nb)&&st().res.gold<1000,'conquer adjacent neutral: ownership + cost deducted');
+  const terrainBonus={mountain:18,snow:20,forest:8,desert:4,lake:10,plains:0};
+  const candidates=w.cells[land[0].id].nb.map(id=>w.cells[id]).filter(c=>c&&c.t!=='ocean');
+  candidates.sort((a,b)=>(a.def*.8+a.sv*6+a.pop/250+(terrainBonus[a.t]||0))-(b.def*.8+b.sv*6+b.pop/250+(terrainBonus[b.t]||0)));
+  const nb=candidates[0].id;A.send(JSON.stringify({type:'conquer',territory:nb}));
+  await until(()=>!!last(A,'battle_result'));const battle=last(A,'battle_result')?.battle;
+  ok(battle?.captured===true&&battle?.winner==='attacker','frontier battle is server-resolved and reports attacker victory');
+  await until(()=>st()?.territories?.includes(nb));
+  ok(st().territories.includes(nb)&&st().res.gold<1000,'successful battle captures adjacent neutral territory and charges expedition cost');
   ok(st().quests.some(q=>q.quest_key==='expand'&&q.progress>=2&&!q.claimed_at),'daily expansion quest tracks territory growth');
   A.send(JSON.stringify({type:'claim_quest',quest_key:'expand'}));await until(()=>st()?.quests?.some(q=>q.quest_key==='expand'&&!!q.claimed_at));
   ok(st().quests.some(q=>q.quest_key==='expand'&&!!q.claimed_at),'completed daily quest reward can be claimed');
