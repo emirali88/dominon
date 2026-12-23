@@ -1,5 +1,6 @@
 // DOMINION — first-person frontier combat, built with local Three.js.
 import * as THREE from '/vendor/three.module.js';
+import { attachBattleArmor } from './battle-armor.js';
 import { GLTFLoader } from '/three-examples/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from '/three-examples/utils/SkeletonUtils.js';
 
@@ -38,8 +39,14 @@ function setCharacterAnimation(f,name){
   ||f.animations.find(c=>c.name.toLocaleLowerCase().includes(key));
  if(!clip||f.currentClip===clip.name)return;
  const next=f.mixer.clipAction(clip);
- next.reset().fadeIn(.18).play();
- if(f.currentAction)f.currentAction.fadeOut(.18);
+ next.reset();
+ const variation=Math.abs(Math.sin((f.seed||0)*12.9898));
+ if(key==='parado'||key==='andar'){
+  next.setEffectiveTimeScale(key==='parado'?.9+variation*.18:.94+variation*.12);
+  next.time=variation*Math.max(.001,clip.duration);
+ }
+ next.fadeIn(.24).play();
+ if(f.currentAction)f.currentAction.fadeOut(.24);
  f.currentAction=next;f.currentClip=clip.name;
 }
 function attachCharacterModel(f){
@@ -59,6 +66,7 @@ function attachCharacterModel(f){
   rig.position.y=-bounds.min.y;
   f.root.add(rig);f.model=rig;f.mixer=new THREE.AnimationMixer(rig);
   f.animations=gltf.animations||[];f.currentAction=null;f.currentClip='';
+  attachBattleArmor(rig,f.team,f.index);
   const clothColor=f.team==='attacker'?0x3a6f9c:0x8b3d37;
   const cloth=new THREE.MeshStandardMaterial({color:clothColor,roughness:.9,side:THREE.DoubleSide});
   const capeShape=new THREE.Shape();
@@ -474,25 +482,12 @@ function updateFighter(f,elapsed,delta,winner){
   if(playerHealth<=0){if(!playerDownAt)playerDownAt=elapsed;$('battle-caption').textContent='Birlik arkadaşların seni koruyor. Yeniden ayağa kalkıyorsun…';}
   else $('battle-caption').textContent=blocking?'Kalkan darbeyi karşıladı!':'Darbe aldın! F veya sağ tık ile kalkanını kaldır.';
  }
- const period=2.2;
- const phase=((elapsed-5.8+f.lane*.17+(f.team==='defender'?.52:0))%period+period)%period;
- setCharacterAnimation(f,phase<1.05?'empurrar':'parado');
- let swing=phase<.26?phase/.26:phase<.57?1-(phase-.26)/.31:0;
- if(f.team==='defender'&&elapsed-f.enemySwingAt<.52)swing=Math.max(swing,Math.sin(Math.PI*clamp((elapsed-f.enemySwingAt)/.52)));
- f.rightArm.rotation.x=-.22+swing*1.75;
- f.rightArm.rotation.z=.05+swing*(f.team==='attacker'?.72:-.72);
- f.leftArm.rotation.x=-.15-swing*.45;
- f.leftArm.rotation.z=f.team==='attacker'?.08:-.08;
- f.body.rotation.x=-.035-swing*.08;
- const recoil=phase>.23&&phase<.38?Math.sin((phase-.23)/.15*Math.PI):0;
- f.body.rotation.z=(f.team==='attacker'?1:-1)*recoil*.12;
- const walk=Math.sin(elapsed*2.6+f.seed)*.035;
- f.body.position.y=1+walk;
- f.legs[0].rotation.x=Math.sin(elapsed*3+f.seed)*.08;
- f.legs[1].rotation.x=-Math.sin(elapsed*3+f.seed)*.08;
- if(phase>.22&&phase<.36&&Math.floor(elapsed/period)!==f.lastClash){
-  f.lastClash=Math.floor(elapsed/period);
-  if(f.index%2===0)addClashSpark(f.root.position.x,groundHeight(f.root.position.x,f.z)+1.15,f.z+.05);
+ // Keep the humanoid rigs in their own desynchronised idle cycles.
+ // The source idle clip already includes breathing, weight shifts and head turns.
+ setCharacterAnimation(f,'parado');
+ if(!(f.team==='defender'&&f.index<4)){
+  f.root.position.z=f.z+Math.sin(elapsed*.52+f.seed)*.11;
+  f.root.position.x=baseX+Math.sin(elapsed*.37+f.seed*.7)*.045;
  }
 }
 function animate(){
