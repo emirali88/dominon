@@ -72,7 +72,7 @@ function makeFootGuard(team,index){
   addMesh(root,new THREE.ConeGeometry(.19,.18,7),trim,0,1.7,0);
   for(const side of [-1,1]){
     const arm=addMesh(root,new THREE.CylinderGeometry(.08,.11,.52,7),cloth,side*.3,.82,.02);arm.rotation.z=side*-.42;
-    addMesh(root,new THREE.CylinderGeometry(.07,.08,.53,6),mat(0x51402f),side*.42,1.04,-.03);
+    addMesh(root,new THREE.SphereGeometry(.095,10,8),mat(0x9da6a9,.4,.55),side*.42,.54,.1);
     const leg=addMesh(root,new THREE.CylinderGeometry(.09,.1,.55,7),mat(0x34383c),side*.13,.22,0);
     leg.rotation.z=side*.05;
   }
@@ -150,7 +150,7 @@ function phaseLabel(t){
   return 'Sonuç belirleniyor';
 }
 function actorTarget(actor,p,battle){
-  const data=actor.userData,a= data.team==='a',home=a?-19:19,sign=a?1:-1;
+  const data=actor.userData,a=data.team==='a',home=data.homeX,sign=a?1:-1;
   if(p<.16)return home+Math.sin(p*38+data.seed)*.2;
   if(p<.48){const t=smooth((p-.16)/.32);return mix(home,sign*2.3,t);}
   const attackerWon=battle.winner==='attacker';
@@ -219,7 +219,7 @@ const api={
     if(scene)scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});
     if(renderer){renderer.dispose();renderer=null;}
     scene=null;camera=null;actors=[];dust=[];activeBattle=null;onComplete=null;finished=false;
-    const canvas=$('battle-canvas');if(canvas){const ctx=canvas.getContext('2d');if(ctx)ctx.clearRect(0,0,canvas.width,canvas.height);}
+    // Do not request a 2D context here: that permanently prevents WebGL from using this canvas.
   }
 };
 window.DominionBattle=api;
