@@ -197,3 +197,17 @@ button.danger{border-color:#8f4134;color:#e7a69a}
 @media(max-width:760px){#climateBadge{display:none}.presentation-btn{padding:6px 7px;font-size:9px}.world-hero,.character-atlas{align-items:flex-start;flex-direction:column}.character-atlas img{max-width:100%;width:100%}.quest-card{flex-wrap:wrap}.presentation-shell{min-height:94vh}.presentation-slide{min-height:390px;padding:10px 0}.presentation-slide p{font-size:15px}}
 
 .portrait-note{display:inline-block;color:#b7d49a;font-size:11px;padding:5px 8px;border:1px solid #52643b;background:#182010}
+
+
+/* Royal code panel */
+.cheat-panel{
+ max-width:680px;margin:22px auto;padding:24px;
+ border:1px solid rgba(212,183,124,.28);border-radius:13px;
+ background:linear-gradient(145deg,rgba(39,31,23,.72),rgba(13,17,21,.92));
+ box-shadow:0 18px 55px rgba(0,0,0,.22);
+}
+.cheat-panel h3{margin:0 0 9px;color:#e8d1a0;font-family:var(--fh);letter-spacing:.05em}
+.cheat-panel p{line-height:1.55}
+.cheat-panel label{display:block;margin:15px 0 9px;color:#d6c6a5;font-size:12px}
+.cheat-panel input{width:100%;margin-top:7px}
+.cheat-panel button{min-width:180px}
