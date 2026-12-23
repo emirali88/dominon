@@ -70,13 +70,14 @@ function onMsg(m){switch(m.type){
  case'state':gotState=1;state=m.state;if(!state){show('create');initCreate();drawPick();return;}
    kingdoms[state.kingdom.id]=state.kingdom;
    if($('#game').classList.contains('hidden')){show('game');buildRail();buildModes();sizeCanvas();focusCell(state.kingdom.capital_id,3.2,true);}
-   renderTop();renderSel();if(viewName!=='world'&&viewName!=='settings')renderView();redraw();break;
+   renderTop();renderSel();if(viewName!=='world')renderView();redraw();break;
  case'online':$('#onl').textContent='● '+m.n+' çevrimiçi';break;
  case'chat_history':$('#chat').innerHTML='';m.msgs.forEach(addChat);chatUnread=0;break;
  case'chat':addChat(m.msg);if($('#chatbox').classList.contains('hidden')){chatUnread++;$('#badge').classList.remove('hidden');}break;
  case'saved':toast('Kaydedildi.',true);if(m.what==='profile'){me.name=m.name;me.bio=m.bio;if(m.avatar!==undefined)me.avatar=m.avatar;pendAv=undefined;if(state)renderTop();}else{pendImg=undefined;profWant='own';send({type:'profile',kingdom_id:state.kingdom.id});}break;
  case'profile':if(profWant==='own'&&state&&m.data.kingdom.id===state.kingdom.id){profWant=null;ownImage=m.data.kingdom.image;if(viewName==='settings')renderView();}else showProfile(m.data);break;
  case'rankings':rankRows=m.rows;if(viewName==='rank')renderView();break;
+ case'cheat_result':toast(m.active?'Altın kodu etkinleştirildi.':'Altın eski miktarına döndürüldü.',true);break;
  case'error':if(battlePending)battleFailure(m.error);toast(m.error);$('#cerr').textContent=m.error;break;}}
 /* ---------- chat ---------- */
 function addChat(m){const d=$('#chat');d.insertAdjacentHTML('beforeend',`<div><b>${esc(m.name)}</b> ${esc(m.text)}</div>`);d.scrollTop=1e9;}
@@ -230,13 +231,13 @@ function finishBattle(battle){
 function showBattleScene(battle){
   if(!battle||!battle.target)return battleFailure('Savaş raporu alınamadı.');
   $('#battle-loading').classList.add('hidden');$('#battle-stage').classList.remove('hidden');
-  $('#battle-heading').textContent=battle.target.name+' · DAĞ GEÇİDİ';
-  $('#battle-status').textContent='Birlikler meydana ilerliyor';
+  $('#battle-heading').textContent=battle.target.name+' · '+(TN[battle.target.terrain]||'SAVAŞ ALANI');
+  $('#battle-status').textContent='Birinci şahıs savaş alanına girdin';
   $('#battle-attacker-name').textContent=battle.attacker.name;
   $('#battle-defender-name').textContent=battle.defender.name;
   $('#battle-attacker-force').textContent=battle.attacker.units+' birlik · güç '+battle.attacker.power;
   $('#battle-defender-force').textContent=battle.defender.units+' muhafız · güç '+battle.defender.power;
-  $('#battle-caption').textContent='Atlı birlikler geçide ilerliyor…';
+  $('#battle-caption').textContent='Birlikler çatışma hattına ilerliyor…';
   $('#battle-skip').disabled=false;
   let attempts=0;
   const run=()=>{
@@ -295,24 +296,26 @@ function pickImage(size,cb){const inp=document.createElement('input');inp.type='
   for(let i=0;i<6;i++){c.width=c.height=s;const x=c.getContext('2d'),m=Math.min(img.width,img.height);x.drawImage(img,(img.width-m)/2,(img.height-m)/2,m,m,0,0,s,s);out=c.toDataURL('image/jpeg',q);if(out.length<=55000)break;q-=.1;s=Math.round(s*.85);}
   URL.revokeObjectURL(img.src);if(out.length>58000)return toast('Resim çok büyük, daha küçük bir resim seç.');cb(out);};img.onerror=()=>toast('Resim okunamadı.');img.src=URL.createObjectURL(f);};inp.click();}
 function renderSettings(){const el=$('#view'),close=`<button class="ibtn" onclick="setView('world')">${ic('close')}</button>`,k=state.kingdom;
-  let h=`<h2><span>${ic('gear')} Ayarlar</span>${close}</h2><div class="stabs">${[['profile','Profil'],['kingdom','Krallık'],['account','Hesap']].map(([t,n])=>`<button data-t="${t}" class="${t===setTab?'on':''}">${n}</button>`).join('')}</div>`;
+  let h=`<h2><span>${ic('gear')} Ayarlar</span>${close}</h2><div class="stabs">${[['profile','Profil'],['kingdom','Krallık'],['account','Hesap'],['codes','Kod']].map(([t,n])=>`<button data-t="${t}" class="${t===setTab?'on':''}">${n}</button>`).join('')}</div>`;
   if(setTab==='profile'){const av=pendAv!==undefined?pendAv:me.avatar;
     h+=`<div class="form"><div class="imgrow">${avatarHTML(av,me.name,96)}<div style="display:flex;flex-direction:column;gap:8px"><button id="avBtn">Profil resmi seç</button><button id="avDel">Resmi kaldır</button></div></div>
     <label>Oyuncu adı<input id="sName" maxlength="20" value="${esc(me.name)}"></label><label>Hakkında<textarea id="sBio" maxlength="160">${esc(me.bio||'')}</textarea></label><button class="primary" id="sSaveP">Profili kaydet</button></div>`;}
   else if(setTab==='kingdom'){const img=pendImg!==undefined?pendImg:ownImage;
     h+=`<div class="form" style="max-width:none"><div style="display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1fr);gap:24px"><div class="form"><div class="imgrow">${img?`<img class="prev" src="${img}">`:`<div class="prev hint">Resim yok</div>`}<div style="display:flex;flex-direction:column;gap:8px"><button id="kiBtn">Krallık resmi seç</button><button id="kiDel">Resmi kaldır</button></div></div>
     <label>Krallık adı<input id="kName" maxlength="24" value="${esc(k.name)}"></label><label>Kısaltma<input id="kTag" maxlength="4" value="${esc(k.tag)}"></label><label>Söz<input id="kMotto" maxlength="60" value="${esc(k.motto||'')}"></label><button class="primary" id="kSave">Krallığı kaydet</button></div><div id="flagEd2"></div></div></div>`;}
-  else h+=`<div class="form"><p class="hint">Giriş ekranı yok: bu tarayıcı hesabınıza otomatik bağlıdır. Başka bir tarayıcıda veya bilgisayarda devam etmek için aşağıdaki <b>kurtarma kodunu</b> saklayın. Kodu kimseyle paylaşmayın; kodu bilen hesabınıza girebilir.</p>
+  else if(setTab==='account')h+=`<div class="form"><p class="hint">Giriş ekranı yok: bu tarayıcı hesabınıza otomatik bağlıdır. Başka bir tarayıcıda veya bilgisayarda devam etmek için aşağıdaki <b>kurtarma kodunu</b> saklayın. Kodu kimseyle paylaşmayın; kodu bilen hesabınıza girebilir.</p>
     <label>Kurtarma kodunuz<input id="recCode" readonly value="${esc(me.recovery||'')}"></label><button id="recCopy">Kodu kopyala</button>
     <label style="margin-top:14px">Başka bir hesabı kodla aç<input id="recIn" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"></label><button id="recGo">Bu kodla devam et</button><div class="err" id="recErr"></div></div>`;
+  else h+=\`<div class="form cheat-panel"><h3>Kraliyet kodları</h3><p class="hint">Kod alanına özel kodunu yaz. Aynı kodu ikinci kez girersen etki kapanır ve altın, kodu açmadan önceki miktarına döner.</p><label>Oyun kodu<input id="cheatCode" maxlength="40" autocomplete="off" placeholder="Kodu buraya yaz"></label><button class="primary" id="cheatApply">Kodu etkinleştir</button><p class="hint" id="cheatStatus">\${state.cheats&&state.cheats.gold?'Altın modu şu anda AÇIK.':'Altın modu şu anda kapalı.'}</p></div>\`;
   el.innerHTML=h;el.querySelectorAll('.stabs button').forEach(b=>b.onclick=()=>{setTab=b.dataset.t;renderSettings();});
   const $$=s=>el.querySelector(s);
   if(setTab==='profile'){$$('#avBtn').onclick=()=>pickImage(160,d=>{pendAv=d;renderSettings();});$$('#avDel').onclick=()=>{pendAv='';renderSettings();};
     $$('#sSaveP').onclick=()=>{const o={type:'update_profile',display_name:$$('#sName').value,bio:$$('#sBio').value};if(pendAv!==undefined)o.avatar=pendAv;send(o);};}
   else if(setTab==='kingdom'){const f=flagEditor($$('#flagEd2'),k);$$('#kiBtn').onclick=()=>pickImage(220,d=>{pendImg=d;renderSettings();});$$('#kiDel').onclick=()=>{pendImg='';renderSettings();};
     $$('#kSave').onclick=()=>{const o={type:'update_kingdom',name:$$('#kName').value,tag:$$('#kTag').value,motto:$$('#kMotto').value,...f.get()};if(pendImg!==undefined){o.image=pendImg;ownImage=pendImg;}send(o);};}
-  else{$$('#recCopy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(me.recovery).then(()=>toast('Kopyalandı.',true),()=>toast('Kopyalanamadı; kodu elle seçip kopyala.'));};
-    $$('#recGo').onclick=async()=>{const r=await api('/api/recover',{code:$$('#recIn').value});if(r.ok)location.reload();else $$('#recErr').textContent=r.error||'Hata';};}}
+  else if(setTab==='account'){$('#recCopy').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(me.recovery).then(()=>toast('Kopyalandı.',true),()=>toast('Kopyalanamadı; kodu elle seçip kopyala.'));};
+    $('#recGo').onclick=async()=>{const r=await api('/api/recover',{code:$('#recIn').value});if(r.ok)location.reload();else $('#recErr').textContent=r.error||'Hata';};}
+  else{$('#cheatApply').onclick=()=>{const code=$('#cheatCode').value.trim();if(!code)return toast('Önce bir kod gir.');send({type:'cheat_code',code});$('#cheatCode').value='';};}}
 function showProfile(d){const k=d.kingdom,r=d.ruler,s=d.stats,m=$('#modal');kingdoms[k.id]=kingdoms[k.id]||k;
   m.innerHTML=`<div class="mbox panel"><div class="mhead" style="background:${k.image?`url(${k.image}) center/cover`:`linear-gradient(135deg,${k.color1},${k.color2})`}"><button class="ibtn" id="mclose">${ic('close')}</button></div>
   <div class="mbody"><div class="mflag">${flagHTML(k,84,56)}<div style="padding-bottom:4px"><h2>${esc(k.name)} <small class="hint">[${esc(k.tag)}]</small></h2><div class="mot">${esc(k.motto||'')}</div></div></div>
