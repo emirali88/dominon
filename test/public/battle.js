@@ -280,7 +280,7 @@ function updateFighter(f,elapsed,delta,winner){
  if(phaseA<.22)swing=phaseA/.22;
  else if(phaseA<.48)swing=1-(phaseA-.22)/.26;
  const hitWindow=phaseA>.20&&phaseA<.34;
- f.rightArm.rotation.x=-.22-swing*1.65;
+ f.rightArm.rotation.x=-.22+swing*1.75;
  f.rightArm.rotation.z=.05+swing*(f.team==='attacker'?.72:-.72);
  f.leftArm.rotation.x=-.15-swing*.45;
  f.leftArm.rotation.z=f.team==='attacker'?.08:-.08;
@@ -306,7 +306,7 @@ function animate(){
  $('battle-progress').style.width=(p*100).toFixed(1)+'%';
  $('battle-caption').textContent=phaseLabel(elapsed);
  for(const f of fighters)updateFighter(f,elapsed,delta,activeBattle.winner);
- const playerX=-10.6+Math.sin(elapsed*.8)*.08,playerZ=-2.6+Math.sin(elapsed*1.1)*.08;
+ const playerX=-17.5+Math.sin(elapsed*.8)*.08,playerZ=-2.6+Math.sin(elapsed*1.1)*.08;
  camera.position.set(playerX,groundHeight(playerX,playerZ)+1.68+Math.sin(elapsed*3.2)*.018,playerZ);
  camera.rotation.order='YXZ';camera.rotation.y=lookYaw;camera.rotation.x=lookPitch;
  const viewSword=camera.children.find(x=>x.userData.viewSword);
