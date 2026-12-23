@@ -188,6 +188,15 @@ function makeViewSword(){
  sleeve.rotation.z=-.38;
  const glove=add(rig,new THREE.SphereGeometry(.13,12,9),mat(0x413329),.06,-.49,.04);
  const sword=makeSword(rig,0xdce4e7,1.25);sword.position.set(.13,-.5,-.18);sword.rotation.x=-.23;sword.rotation.z=-.2;
+ const shield=new THREE.Group();
+ const shieldFace=add(shield,new THREE.CylinderGeometry(.34,.4,.105,10),mat(0x315d84,.58,.16),0,0,0);
+ shieldFace.rotation.x=Math.PI/2;
+ const shieldRim=add(shield,new THREE.TorusGeometry(.35,.045,8,16),mat(0xb99a61,.42,.52),0,0,.065);
+ const shieldBoss=add(shield,new THREE.SphereGeometry(.105,12,9),mat(0xd0b779,.38,.62),0,0,.12);
+ shield.position.set(-.64,-.55,-.78);
+ shield.rotation.set(-.16,.08,.08);
+ rig.add(shield);
+ rig.userData.blockShield=shield;
  rig.position.set(.46,-.44,-.82);
  rig.rotation.set(-.15,-.08,-.08);
  camera.add(rig);
@@ -443,6 +452,8 @@ function animate(){
   viewSword.rotation.y=blocking?.18:-.08+amount*.26;
   viewSword.rotation.z=blocking?-.45:-.08-amount*.78;
   viewSword.position.y=blocking?-.31:-.44+amount*.08;
+  const shield=viewSword.userData.blockShield;
+  if(shield){shield.position.y=blocking?-.22:-.55;shield.position.z=blocking?-.84:-.78;shield.rotation.x=blocking?.02:-.16;shield.rotation.z=blocking?-.12:.08;}
  }
  for(let i=particles.length-1;i>=0;i--){
   const particle=particles[i];particle.life-=delta;
