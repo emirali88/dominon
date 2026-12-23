@@ -53,7 +53,41 @@
 <section id="view" class="panel hidden"></section>
 <section id="chatbox" class="panel hidden"><div id="chat"></div><input id="ci" placeholder="Mesaj yaz…" maxlength="200"></section></main>
 <aside id="side"><div id="sel"><p class="hint pad">Haritada bir bölgeye tıkla.</p></div></aside></div>
-<div id="modal" class="hidden"></div><div id="toast"></div><div id="fatal" class="hidden"></div>
+<div id="modal" class="hidden"></div>
+<section id="battle-screen" class="battle-screen hidden" role="dialog" aria-modal="true" aria-label="Fetih savaşı">
+ <div class="battle-shell">
+  <header class="battle-header">
+   <div class="battle-title">
+    <small>DOMINION · SINIR SEFERİ</small>
+    <h2 id="battle-heading">Dağ Geçidi</h2>
+    <p id="battle-status">Birlikler hazırlanıyor</p>
+   </div>
+   <div class="battle-progress-wrap"><span>SEFER DURUMU</span><div class="battle-progress-track"><i id="battle-progress"></i></div></div>
+  </header>
+  <div id="battle-stage" class="battle-stage hidden">
+   <canvas id="battle-canvas" aria-label="Dağlık arazide atlı birliklerin savaşı"></canvas>
+   <div class="battle-hud">
+    <div class="battle-side attacker"><small>ÖNCÜ BİRLİKLER</small><b id="battle-attacker-name"></b><span id="battle-attacker-force"></span></div>
+    <div class="battle-vs">VS</div>
+    <div class="battle-side defender"><small>BÖLGE MUHAFIZLARI</small><b id="battle-defender-name"></b><span id="battle-defender-force"></span></div>
+   </div>
+   <div id="battle-caption" class="battle-caption">Atlı birlikler geçide ilerliyor…</div>
+   <div id="battle-result" class="battle-result hidden"><small>SEFER RAPORU</small><h3 id="battle-result-title"></h3><p id="battle-result-copy"></p></div>
+  </div>
+  <div id="battle-loading" class="battle-loading">
+   <div class="battle-loader" aria-hidden="true"></div>
+   <p class="battle-eyebrow">SEFER HAZIRLANIYOR</p>
+   <h3>Birlikler dağ geçidine ilerliyor</h3>
+   <p id="battle-loading-message">Savaş alanı hazırlanıyor…</p>
+   <div class="battle-loading-track"><i></i></div>
+  </div>
+  <footer class="battle-footer">
+   <span>Sonuç birlik gücü ve arazi savunmasına göre hesaplanır.</span>
+   <div><button id="battle-skip" disabled>Savaşı hızlandır</button><button id="battle-close" disabled>Haritaya dön</button></div>
+  </footer>
+ </div>
+</section>
+<div id="toast"></div><div id="fatal" class="hidden"></div>
 <section id="presentation" class="hidden" aria-hidden="true">
  <div class="presentation-shell">
   <header class="presentation-head"><div><small>OKUL FUARI · CANLI DEMO</small><b>DOMINION</b></div><button id="presentationExit">Sunumdan çık ✕</button></header>
@@ -62,4 +96,4 @@
   <p class="presentation-help">Klavye: ← → · Çıkış: ESC</p>
  </div>
 </section>
-<script src="maprender.js?v=20261221-economy"></script><script src="app.js?v=20261221-economy"></script><script src="living.js?v=20261221-economy"></script><script src="economy.js?v=20261221-economy"></script><script src="presentation.js?v=20261221-economy"></script></body></html>
+<script src="maprender.js?v=20261221-economy"></script><script src="app.js?v=20261221-economy"></script><script src="living.js?v=20261221-economy"></script><script src="economy.js?v=20261221-economy"></script><script src="presentation.js?v=20261221-economy"></script><script type="module" src="battle.js?v=20261223-battle"></script></body></html>
