@@ -178,7 +178,7 @@ function makeFighter(team,index,count){
  const startX=blue?-13:13,contactX=blue?-1.55:1.55,z=lane*2.45;
  root.position.set(startX,groundHeight(startX,z),z);
  root.rotation.y=blue?Math.PI/2:-Math.PI/2;
- const entry={root,body,rightArm,leftArm,legs,sword,shield,team,index,lane,startX,contactX,z,fallen:false,fallAt:24+index*.45+(blue?0:.25),seed:index*1.31+(blue?0:9),lastClash:-1,hp:3,deadAt:null,lastPlayerHit:-99,enemySwingAt:-99,lastClash:-1};
+ const entry={root,body,rightArm,leftArm,legs,sword,shield,team,index,lane,startX,contactX,z,fallen:false,combatStarted:false,fallAt:24+index*.45+(blue?0:.25),seed:index*1.31+(blue?0:9),lastClash:-1,hp:3,deadAt:null,lastPlayerHit:-99,enemySwingAt:-99,lastClash:-1};
  fighters.push(entry);scene.add(root);
  return entry;
 }
@@ -346,8 +346,11 @@ function phaseLabel(elapsed){
 function updateFighter(f,elapsed,delta,winner){
  const approach=smooth(elapsed/5.6);
  const baseX=mix(f.startX,f.contactX,approach);
- f.root.position.x=baseX;
- f.root.position.z=f.z+Math.sin(elapsed*1.6+f.seed)*.07*(elapsed<6?1:.18);
+ if(!f.combatStarted){
+  f.root.position.x=baseX;
+  f.root.position.z=f.z+Math.sin(elapsed*1.6+f.seed)*.07;
+  if(elapsed>=5.8)f.combatStarted=true;
+ }
  f.root.position.y=groundHeight(f.root.position.x,f.root.position.z);
 
  // A few defenders break formation and move toward the player when they get close.
