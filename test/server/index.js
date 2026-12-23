@@ -471,7 +471,7 @@ function handle(ws,m){
         addRoyalMessage(null,t.id,'war',c.name+' seferi başarısız oldu. Birliklerimiz yeniden düzenleniyor.');
       }
       return {won,kingdomId:t.id,armyCount,volunteers,attackPower,defensePower,losses,neighbors};
-    });
+    })();
     if(!outcome||outcome.error)return send(ws,{type:'error',error:outcome?.error||'Sefer sonucu oluşturulamadı.'});
     const battleKingdom=db.prepare('SELECT id,name,tag,color1,color2 FROM kingdoms WHERE user_id=?').get(ws.user.id);
     if(!battleKingdom)return send(ws,{type:'error',error:'Sefer komutanlığı bulunamadı.'});
