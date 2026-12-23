@@ -320,8 +320,15 @@ function showProfile(d){const k=d.kingdom,r=d.ruler,s=d.stats,m=$('#modal');king
   m.innerHTML=`<div class="mbox panel"><div class="mhead" style="background:${k.image?`url(${k.image}) center/cover`:`linear-gradient(135deg,${k.color1},${k.color2})`}"><button class="ibtn" id="mclose">${ic('close')}</button></div>
   <div class="mbody"><div class="mflag">${flagHTML(k,84,56)}<div style="padding-bottom:4px"><h2>${esc(k.name)} <small class="hint">[${esc(k.tag)}]</small></h2><div class="mot">${esc(k.motto||'')}</div></div></div>
   <div class="ruler">${avatarHTML(r.avatar,r.name,52)}<div><small>Hükümdar</small><b>${esc(r.name)} ${s.online?'<span class="up">● çevrimiçi</span>':''}</b><small>${esc(r.bio||'')}</small></div></div>
+  <div class="ruler-3d-card" style="margin:16px 0;padding:10px;border:1px solid rgba(203,174,113,.28);border-radius:12px;background:linear-gradient(135deg,rgba(40,31,22,.72),rgba(18,24,28,.86))">
+    <div style="font-family:Cinzel,serif;color:#d9bd82;font-size:11px;letter-spacing:2px;margin:2px 0 7px">3D HÜKÜMDAR</div>
+    <canvas id="ruler-3d-canvas" aria-label="3D hükümdar modeli" style="width:100%;height:210px;display:block"></canvas>
+  </div>
   <div class="cards"><div class="stat"><small>Bölge</small><b>${s.territories}</b></div><div class="stat"><small>Nüfus</small><b>${fmt(s.pop)}</b></div><div class="stat"><small>Asker</small><b>${s.units}</b></div><div class="stat"><small>Kuruluş</small><b style="font-size:15px">${new Date(k.founded).toLocaleDateString('tr-TR')}</b></div></div></div></div>`;
-  m.classList.remove('hidden');paintFlags();const cl=()=>m.classList.add('hidden');$('#mclose').onclick=cl;m.onclick=e=>{if(e.target===m)cl();};}
+  m.classList.remove('hidden');paintFlags();
+  const mountRuler=()=>{const canvas=m.querySelector('#ruler-3d-canvas');if(canvas&&window.DominionKingPreview&&!m.classList.contains('hidden'))window.DominionKingPreview.mount(canvas,{color1:k.color1,color2:k.color2,name:k.name});};
+  if(window.DominionKingPreview)mountRuler();else window.addEventListener('dominion-models-ready',mountRuler,{once:true});
+  const cl=()=>{m.classList.add('hidden');window.DominionKingPreview?.dispose();};$('#mclose').onclick=cl;m.onclick=e=>{if(e.target===m)cl();};}
 let skew=0,syncing=0;setInterval(()=>{if(state&&state.now)skew=state.now-Date.now();let due=false;
   document.querySelectorAll('.cd').forEach(e=>{const l=Math.ceil((+e.dataset.fin-(Date.now()+skew))/1000);if(l<=0){e.textContent='…';due=true;}else e.textContent=l>=60?Math.floor(l/60)+'dk '+l%60+'sn':l+' sn';});
   if(due&&!syncing){syncing=1;send({type:'sync'});setTimeout(()=>syncing=0,1500);}},500);

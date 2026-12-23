@@ -1,5 +1,7 @@
 // DOMINION — first-person frontier combat, built with local Three.js.
 import * as THREE from '/vendor/three.module.js';
+import { GLTFLoader } from '/three-examples/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from '/three-examples/utils/SkeletonUtils.js';
 
 let renderer=null,scene=null,camera=null,frame=0,startedAt=0,activeBattle=null,onComplete=null,finished=false;
 let fighters=[],particles=[],resizeHandler=null,pointerDownHandler=null,pointerMoveHandler=null,pointerUpHandler=null,keyHandler=null,keyUpHandler=null,lockChangeHandler=null,contextHandler=null;
@@ -14,6 +16,62 @@ const mat=(color,roughness=.78,metalness=.04)=>new THREE.MeshStandardMaterial({c
 function add(parent,geometry,material,x=0,y=0,z=0){
  const mesh=new THREE.Mesh(geometry,material);mesh.position.set(x,y,z);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;
 }
+
+const characterLoader=new GLTFLoader();
+const characterCache=new Map();
+const characterSets={
+ attacker:['rally_driver_man_01','rally_driver_woman_01'],
+ defender:['rally_driver_man_02','rally_driver_woman_02']
+};
+function loadCharacterModel(name){
+ if(!characterCache.has(name)){
+  characterCache.set(name,new Promise((resolve,reject)=>{
+   characterLoader.load('/assets/characters/'+name+'.glb',resolve,undefined,reject);
+  }));
+ }
+ return characterCache.get(name);
+}
+function setCharacterAnimation(f,name){
+ if(!f.mixer||!f.animations)return;
+ const key=String(name||'parado').toLocaleLowerCase();
+ const clip=f.animations.find(c=>c.name.toLocaleLowerCase()===key)
+  ||f.animations.find(c=>c.name.toLocaleLowerCase().includes(key));
+ if(!clip||f.currentClip===clip.name)return;
+ const next=f.mixer.clipAction(clip);
+ next.reset().fadeIn(.18).play();
+ if(f.currentAction)f.currentAction.fadeOut(.18);
+ f.currentAction=next;f.currentClip=clip.name;
+}
+function attachCharacterModel(f){
+ const variants=characterSets[f.team]||characterSets.attacker;
+ const modelName=variants[f.index%variants.length];
+ loadCharacterModel(modelName).then(gltf=>{
+  if(!scene||!fighters.includes(f)||!f.root.parent)return;
+  const rig=cloneSkeleton(gltf.scene);
+  rig.traverse(o=>{
+   if(!o.isMesh)return;
+   if(o.geometry)o.geometry=o.geometry.clone();
+   if(Array.isArray(o.material))o.material=o.material.map(m=>m.clone());
+   else if(o.material)o.material=o.material.clone();
+   o.castShadow=true;o.receiveShadow=true;
+  });
+  const bounds=new THREE.Box3().setFromObject(rig);
+  rig.position.y=-bounds.min.y;
+  f.root.add(rig);f.model=rig;f.mixer=new THREE.AnimationMixer(rig);
+  f.animations=gltf.animations||[];f.currentAction=null;f.currentClip='';
+  const clothColor=f.team==='attacker'?0x3a6f9c:0x8b3d37;
+  const cloth=new THREE.MeshStandardMaterial({color:clothColor,roughness:.9,side:THREE.DoubleSide});
+  const capeShape=new THREE.Shape();
+  capeShape.moveTo(-.23,1.48);capeShape.lineTo(.23,1.48);capeShape.lineTo(.36,.52);capeShape.lineTo(-.36,.52);capeShape.closePath();
+  const cape=new THREE.Mesh(new THREE.ShapeGeometry(capeShape),cloth);
+  cape.position.z=-.13;cape.castShadow=true;rig.add(cape);
+  const sash=new THREE.Mesh(new THREE.BoxGeometry(.47,.13,.035),cloth);
+  sash.position.set(0,1.27,.18);sash.castShadow=true;rig.add(sash);
+  f.body.visible=false;
+  setCharacterAnimation(f,'parado');
+ }).catch(error=>console.warn('DOMINION character model could not be loaded:',modelName,error));
+}
+
 function groundHeight(x,z){
  const base=Math.sin(x*.075)*.28+Math.cos(z*.12)*.24+Math.sin((x+z)*.055)*.18;
  if(terrainType==='mountain')return base+Math.sin(x*.11)*.45*Math.max(0,1-Math.abs(z)/34);
@@ -178,8 +236,8 @@ function makeFighter(team,index,count){
  const startX=blue?-13:13,contactX=blue?-1.55:1.55,z=lane*2.45;
  root.position.set(startX,groundHeight(startX,z),z);
  root.rotation.y=blue?Math.PI/2:-Math.PI/2;
- const entry={root,body,rightArm,leftArm,legs,sword,shield,team,index,lane,startX,contactX,z,fallen:false,combatStarted:false,fallAt:24+index*.45+(blue?0:.25),seed:index*1.31+(blue?0:9),lastClash:-1,hp:3,deadAt:null,lastPlayerHit:-99,enemySwingAt:-99,lastClash:-1};
- fighters.push(entry);scene.add(root);
+ const entry={root,body,rightArm,leftArm,legs,sword,shield,team,index,lane,startX,contactX,z,fallen:false,combatStarted:false,fallAt:24+index*.45+(blue?0:.25),seed:index*1.31+(blue?0:9),lastClash:-1,hp:3,deadAt:null,lastPlayerHit:-99,enemySwingAt:-99,lastClash:-1,model:null,mixer:null,animations:null,currentAction:null,currentClip:''};
+ fighters.push(entry);scene.add(root);attachCharacterModel(entry);
  return entry;
 }
 function makeViewSword(){
@@ -353,6 +411,7 @@ function phaseLabel(elapsed){
  return 'Savaş alanı kontrol altına alınıyor';
 }
 function updateFighter(f,elapsed,delta,winner){
+ if(f.mixer)f.mixer.update(delta);
  const approach=smooth(elapsed/5.6);
  const baseX=mix(f.startX,f.contactX,approach);
  if(!f.combatStarted){
@@ -375,6 +434,8 @@ function updateFighter(f,elapsed,delta,winner){
  const dx=playerPosition.x-f.root.position.x,dz=playerPosition.z-f.root.position.z,distance=Math.hypot(dx,dz);
  if(f.hp<=0&&f.deadAt!==null){
   const fall=smooth((elapsed-f.deadAt)/.9);
+  setCharacterAnimation(f,'sentar');
+  if(f.model){f.model.rotation.z=(f.team==='attacker'?-1:1)*fall*1.12;f.model.position.y=-fall*.12;}
   f.body.rotation.z=(f.team==='attacker'?-1:1)*fall*1.46;
   f.body.rotation.x=fall*.12;
   f.body.position.y=1-fall*.5;
@@ -387,6 +448,8 @@ function updateFighter(f,elapsed,delta,winner){
  if(loser&&elapsed>f.fallAt){
   const fall=smooth((elapsed-f.fallAt)/1.08);
   if(!f.fallen){f.fallen=true;addFallDust(f.root.position.x,f.root.position.z);}
+  setCharacterAnimation(f,'sentar');
+  if(f.model){f.model.rotation.z=(f.team==='attacker'?-1:1)*fall*1.12;f.model.position.y=-fall*.12;}
   f.body.rotation.z=(f.team==='attacker'?-1:1)*fall*1.42;
   f.body.rotation.x=fall*.12;f.body.position.y=1-fall*.48;
   f.rightArm.rotation.x=-.35-fall*.35;f.leftArm.rotation.x=.15+fall*.25;
@@ -394,6 +457,7 @@ function updateFighter(f,elapsed,delta,winner){
   return;
  }
  if(elapsed<5.8){
+  setCharacterAnimation(f,'andar');
   const step=Math.sin(elapsed*8+f.seed);
   f.body.position.y=1+Math.abs(step)*.07;
   f.legs[0].rotation.x=step*.45;f.legs[1].rotation.x=-step*.45;
@@ -412,6 +476,7 @@ function updateFighter(f,elapsed,delta,winner){
  }
  const period=2.2;
  const phase=((elapsed-5.8+f.lane*.17+(f.team==='defender'?.52:0))%period+period)%period;
+ setCharacterAnimation(f,phase<1.05?'empurrar':'parado');
  let swing=phase<.26?phase/.26:phase<.57?1-(phase-.26)/.31:0;
  if(f.team==='defender'&&elapsed-f.enemySwingAt<.52)swing=Math.max(swing,Math.sin(Math.PI*clamp((elapsed-f.enemySwingAt)/.52)));
  f.rightArm.rotation.x=-.22+swing*1.75;
