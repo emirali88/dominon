@@ -6,6 +6,7 @@ const RN={gold:'Altın',food:'Yiyecek',wood:'Odun',stone:'Taş',iron:'Demir'},RE
 const RCOL={gold:'#e0b84a',food:'#7fb04a',wood:'#8a5a2b',stone:'#9aa0a6',iron:'#b0463a'};
 const ic=(n,c='')=>`<svg class="ic ${c}"><use href="#i-${n}"/></svg>`,fmt=n=>Math.floor(n).toLocaleString('tr-TR'),sgn=n=>(n>=0?'+':'−')+fmt(Math.abs(n));
 let world=null,cells=[],stat=null,edges=[],kingdoms={},owner={},state=null,defs=null,ws=null,selected=null,hover=null,mode='political',viewName='world',pickSel=null,authMode='login',rankRows=null,gotState=false;
+let battlePending=false;
 let dpr=devicePixelRatio||1,V={x:0,y:0,k:1},T={x:0,y:0,k:1},fitK=1,raf=0,borderPaths=new Map(),klabels=[],chatUnread=0;
 const api=(u,b)=>fetch(u,{method:b?'POST':'GET',headers:{'Content-Type':'application/json'},body:b&&JSON.stringify(b)}).then(async r=>({ok:r.ok,status:r.status,...await r.json().catch(()=>({}))}));
 const show=id=>['loading','create','game'].forEach(x=>$('#'+x).classList.toggle('hidden',x!==id));
@@ -65,6 +66,7 @@ function onMsg(m){switch(m.type){
  case'defs':defs=m;break;
  case'world':kingdoms={};m.kingdoms.forEach(k=>kingdoms[k.id]=k);owner={};m.ownership.forEach(o=>owner[o.id]=o.owner_id);recalcOwners();$('#onl').textContent='● '+m.online+' çevrimiçi';if(!$('#create').classList.contains('hidden'))drawPick();paintFlags();redraw();break;
  case'ownership':m.changes.forEach(c=>owner[c.id]=c.owner_id);recalcOwners();redraw();renderSel();break;
+ case'battle_result':showBattleScene(m.battle);break;
  case'state':gotState=1;state=m.state;if(!state){show('create');initCreate();drawPick();return;}
    kingdoms[state.kingdom.id]=state.kingdom;
    if($('#game').classList.contains('hidden')){show('game');buildRail();buildModes();sizeCanvas();focusCell(state.kingdom.capital_id,3.2,true);}
@@ -75,7 +77,7 @@ function onMsg(m){switch(m.type){
  case'saved':toast('Kaydedildi.',true);if(m.what==='profile'){me.name=m.name;me.bio=m.bio;if(m.avatar!==undefined)me.avatar=m.avatar;pendAv=undefined;if(state)renderTop();}else{pendImg=undefined;profWant='own';send({type:'profile',kingdom_id:state.kingdom.id});}break;
  case'profile':if(profWant==='own'&&state&&m.data.kingdom.id===state.kingdom.id){profWant=null;ownImage=m.data.kingdom.image;if(viewName==='settings')renderView();}else showProfile(m.data);break;
  case'rankings':rankRows=m.rows;if(viewName==='rank')renderView();break;
- case'error':toast(m.error);$('#cerr').textContent=m.error;break;}}
+ case'error':if(battlePending)battleFailure(m.error);toast(m.error);$('#cerr').textContent=m.error;break;}}
 /* ---------- chat ---------- */
 function addChat(m){const d=$('#chat');d.insertAdjacentHTML('beforeend',`<div><b>${esc(m.name)}</b> ${esc(m.text)}</div>`);d.scrollTop=1e9;}
 $('#ci').onkeydown=e=>{if(e.key==='Enter'&&e.target.value.trim()){send({type:'chat',text:e.target.value});e.target.value='';}};
@@ -185,15 +187,81 @@ function buildRail(){$('#rail').innerHTML=RAIL.map(([k,i,n,l])=>`<button data-v=
 function setView(v){viewName=v;buildRail();const el=$('#view');if(v==='world')return el.classList.add('hidden');el.classList.remove('hidden');if(v==='rank'){rankRows=null;send({type:'rankings'});}if(v==='settings'){pendAv=pendImg=undefined;if(state){profWant='own';send({type:'profile',kingdom_id:state.kingdom.id});}}renderView();}
 /* ---------- territory panel ---------- */
 const COSTTXT=o=>Object.entries(o).filter(([,v])=>v).map(([k,v])=>fmt(v)+' '+RN[k].toLowerCase()).join(' · ');
+function startConquestBattle(id){
+  if(battlePending)return;
+  const c=cells[id];if(!c)return;
+  battlePending=true;
+  $('#battle-screen').classList.remove('hidden');
+  $('#battle-loading').classList.remove('hidden');
+  $('#battle-stage').classList.add('hidden');
+  $('#battle-heading').textContent=c.n;
+  $('#battle-loading-message').textContent=c.n+' için sefer birlikleri hazırlanıyor…';
+  $('#battle-result').classList.add('hidden');
+  $('#battle-canvas').style.display='block';
+  $('#battle-close').disabled=true;$('#battle-skip').disabled=true;
+  if(!ws||ws.readyState!==WebSocket.OPEN){battleFailure('Sunucu bağlantısı yok. Yeniden bağlandıktan sonra tekrar dene.');return;}
+  setTimeout(()=>{if(battlePending)send({type:'conquer',territory:id});},420);
+}
+function battleFailure(message){
+  if(!battlePending)return;
+  battlePending=false;
+  $('#battle-loading').classList.add('hidden');$('#battle-stage').classList.remove('hidden');
+  $('#battle-canvas').style.display='none';
+  $('#battle-status').textContent='Sefer başlatılamadı';
+  $('#battle-result-title').textContent='SEFER BAŞLATILAMADI';
+  $('#battle-result-copy').textContent=message;
+  $('#battle-result').classList.remove('hidden');
+  $('#battle-close').disabled=false;$('#battle-skip').disabled=true;
+}
+function finishBattle(battle){
+  if(!battlePending)return;
+  battlePending=false;
+  $('#battle-result-title').textContent=battle.captured?'ZAFER':'GERİ ÇEKİLME';
+  $('#battle-result-copy').textContent=battle.captured
+    ?battle.target.name+' krallığımıza katıldı. '+battle.losses+' eğitimli asker kaybedildi.'
+    :'Muhafızlar bölgeyi korudu. '+battle.losses+' eğitimli asker kaybedildi; yeniden hazırlanmalısın.';
+  $('#battle-result').classList.remove('hidden');
+  $('#battle-close').disabled=false;$('#battle-skip').disabled=true;
+  $('#battle-status').textContent=battle.captured?'Sefer kazanıldı':'Sefer kaybedildi';
+}
+function showBattleScene(battle){
+  if(!battle||!battle.target)return battleFailure('Savaş raporu alınamadı.');
+  $('#battle-loading').classList.add('hidden');$('#battle-stage').classList.remove('hidden');
+  $('#battle-heading').textContent=battle.target.name+' · DAĞ GEÇİDİ';
+  $('#battle-status').textContent='Birlikler meydana ilerliyor';
+  $('#battle-attacker-name').textContent=battle.attacker.name;
+  $('#battle-defender-name').textContent=battle.defender.name;
+  $('#battle-attacker-force').textContent=battle.attacker.units+' birlik · güç '+battle.attacker.power;
+  $('#battle-defender-force').textContent=battle.defender.units+' muhafız · güç '+battle.defender.power;
+  $('#battle-caption').textContent='Atlı birlikler geçide ilerliyor…';
+  $('#battle-skip').disabled=false;
+  let attempts=0;
+  const run=()=>{
+    if(!battlePending)return;
+    if(window.DominionBattle){window.DominionBattle.play(battle,()=>finishBattle(battle));return;}
+    if(attempts++<60){setTimeout(run,100);return;}
+    $('#battle-caption').textContent='3B motor yüklenemedi; savaş sonucu sunucuda hesaplandı.';
+    setTimeout(()=>finishBattle(battle),1800);
+  };
+  run();
+}
+function closeBattle(){
+  if(battlePending)return;
+  if(window.DominionBattle)window.DominionBattle.dispose();
+  $('#battle-screen').classList.add('hidden');
+  $('#battle-canvas').style.display='block';
+}
+$('#battle-close').onclick=closeBattle;
+$('#battle-skip').onclick=()=>{if(window.DominionBattle)window.DominionBattle.skip();};
 function renderSel(){const el=$('#sel');if(selected==null||!state)return el.innerHTML='<p class="hint pad">Haritada bir bölgeye tıkla.</p>';
-  const c=cells[selected],o=owner[c.id],k=o&&kingdoms[o],mine=o===state.kingdom.id,adj=!o&&c.nb.some(n=>owner[n]===state.kingdom.id);
+  const c=cells[selected],o=owner[c.id],k=o&&kingdoms[o],mine=o===state.kingdom.id,borderIds=c.nb.filter(n=>owner[n]===state.kingdom.id),adj=!o&&borderIds.length>0,armyCount=state.units.filter(u=>borderIds.includes(u.t)).reduce((sum,u)=>sum+u.count,0);
   const prod=Object.entries(c.res).filter(([,v])=>v).map(([r,v])=>`<span style="margin-right:12px;white-space:nowrap">${ic(r)} ${v}</span>`).join('');
   let h=`<div class="thead" style="background:${TBG[c.t]}"><div><h3>${esc(c.n)}</h3><small>${TN[c.t]} · stratejik değer ${'★'.repeat(c.sv)}</small></div></div>
   <div class="owner ${k?'ownerbtn':''}" data-kid="${k?k.id:''}">${k?flagHTML(k)+`<div><b>${esc(k.name)}</b><br><small class="hint">${mine?'Senin krallığın':'['+esc(k.tag)+']'}${k&&k.capital_id===c.id?' · Başkent':''}</small></div>`:'<span class="hint">Sahipsiz topraklar</span>'}</div>
   <div class="rows"><div class="row"><span>${ic('pop')}Nüfus</span><b>${fmt(c.pop)}</b></div><div class="row"><span>${ic('shield')}Savunma</span><b>${c.def}</b></div><div class="row"><span>${ic('hammer')}Üretim</span><b>${prod}</b></div></div>`;
-  if(!o)h+=`<div class="act"><button class="primary" id="cq" ${adj?'':'disabled'}>${adj?'Fethet':'Sınırında değil'}</button><p class="hint">Maliyet: 150 altın · 100 yiyecek · 50 odun</p></div>`;
+  if(!o)h+=`<div class="act"><button class="primary" id="cq" ${adj?'':'disabled'}>${adj?'🐎 Fetih seferini başlat':'Sınırında değil'}</button><p class="hint">Maliyet: 150 altın · 100 yiyecek · 50 odun</p><p class="hint">Sınır garnizonu: ${armyCount} eğitimli asker + yerel gönüllüler. Arazi savunması: ${Math.round(c.def*0.8+c.sv*6+c.pop/250+({mountain:18,snow:20,forest:8,desert:4,lake:10}[c.t]||0))} güç.</p></div>`;
   else if(mine)h+=mineHTML(c.id);else h+='<div class="act"><p class="hint">Savaş ve diplomasi sistemi yakında.</p></div>';
-  el.innerHTML=h;paintFlags();const ob=el.querySelector('.owner.ownerbtn');if(ob)ob.onclick=()=>{profWant='modal';send({type:'profile',kingdom_id:+ob.dataset.kid});};const b=$('#cq');if(b)b.onclick=()=>send({type:'conquer',territory:c.id});}
+  el.innerHTML=h;paintFlags();const ob=el.querySelector('.owner.ownerbtn');if(ob)ob.onclick=()=>{profWant='modal';send({type:'profile',kingdom_id:+ob.dataset.kid});};const b=$('#cq');if(b)b.onclick=()=>startConquestBattle(c.id);}
 function mineHTML(tid){if(!defs)return'';const lv={};state.buildings.filter(b=>b.t===tid).forEach(b=>lv[b.type]=b.level);
   const bq=state.buildQ.filter(q=>q.t===tid),rq=state.recruitQ.filter(q=>q.t===tid),gar=state.units.filter(u=>u.t===tid);let h='<div class="sec">Binalar</div>';
   for(const[k,d]of Object.entries(defs.buildings)){const cur=lv[k]||0,busy=bq.find(q=>q.type===k),cost=Object.fromEntries(Object.entries(d.cost).map(([r,v])=>[r,Math.ceil(v*Math.pow(1.6,cur))]));
