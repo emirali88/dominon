@@ -70,7 +70,7 @@ function onMsg(m){switch(m.type){
  case'state':gotState=1;state=m.state;if(!state){show('create');initCreate();drawPick();return;}
    kingdoms[state.kingdom.id]=state.kingdom;
    if($('#game').classList.contains('hidden')){show('game');buildRail();buildModes();sizeCanvas();focusCell(state.kingdom.capital_id,3.2,true);}
-   renderTop();renderSel();if(viewName!=='world')renderView();redraw();break;
+   renderTop();renderSel();if(viewName!=='world'&&viewName!=='settings')renderView();else if(viewName==='settings'&&setTab==='codes')renderView();redraw();break;
  case'online':$('#onl').textContent='● '+m.n+' çevrimiçi';break;
  case'chat_history':$('#chat').innerHTML='';m.msgs.forEach(addChat);chatUnread=0;break;
  case'chat':addChat(m.msg);if($('#chatbox').classList.contains('hidden')){chatUnread++;$('#badge').classList.remove('hidden');}break;
