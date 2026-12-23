@@ -393,12 +393,12 @@ function updateFighter(f,elapsed,delta,winner){
   return;
  }
  // Enemies attack the player at close range. Holding F or right mouse reduces incoming hits.
- if(f.team==='defender'&&distance<2.55&&elapsed-f.lastPlayerHit>1.55){
+ if(f.team==='defender'&&playerHealth>0&&distance<2.55&&elapsed-f.lastPlayerHit>1.55){
   f.lastPlayerHit=elapsed;f.enemySwingAt=elapsed;
   const damage=blocking?3:13;
   playerHealth=Math.max(0,playerHealth-damage);
   addClashSpark((f.root.position.x+playerPosition.x)*.5,groundHeight(f.root.position.x,f.root.position.z)+1.2,(f.root.position.z+playerPosition.z)*.5);
-  if(playerHealth<=0){playerDownAt=elapsed;$('battle-caption').textContent='Birlik arkadaşların seni koruyor. Yeniden ayağa kalkıyorsun…';}
+  if(playerHealth<=0){if(!playerDownAt)playerDownAt=elapsed;$('battle-caption').textContent='Birlik arkadaşların seni koruyor. Yeniden ayağa kalkıyorsun…';}
   else $('battle-caption').textContent=blocking?'Kalkan darbeyi karşıladı!':'Darbe aldın! F veya sağ tık ile kalkanını kaldır.';
  }
  const period=2.2;
