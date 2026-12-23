@@ -470,19 +470,21 @@ function handle(ws,m){
         G.audit(t.id,'battle_defeat',{territory:id,name:c.name,attackPower,defensePower,armyCount,losses});
         addRoyalMessage(null,t.id,'war',c.name+' seferi başarısız oldu. Birliklerimiz yeniden düzenleniyor.');
       }
-      return {won,kingdom:t,armyCount,volunteers,attackPower,defensePower,losses,neighbors};
+      return {won,kingdomId:t.id,armyCount,volunteers,attackPower,defensePower,losses,neighbors};
     });
-    if(outcome.error)return send(ws,{type:'error',error:outcome.error});
+    if(!outcome||outcome.error)return send(ws,{type:'error',error:outcome?.error||'Sefer sonucu oluşturulamadı.'});
+    const battleKingdom=db.prepare('SELECT id,name,tag,color1,color2 FROM kingdoms WHERE user_id=?').get(ws.user.id);
+    if(!battleKingdom)return send(ws,{type:'error',error:'Sefer komutanlığı bulunamadı.'});
     const battle={
       target:{id,name:c.name,terrain:c.terrain,pop:c.pop,strategic:c.strategic,defense:c.defense},
-      attacker:{id:outcome.kingdom.id,name:outcome.kingdom.name,tag:outcome.kingdom.tag,color1:outcome.kingdom.color1,color2:outcome.kingdom.color2,units:outcome.armyCount+outcome.volunteers,army:outcome.armyCount,volunteers:outcome.volunteers,power:outcome.attackPower},
+      attacker:{id:battleKingdom.id,name:battleKingdom.name,tag:battleKingdom.tag,color1:battleKingdom.color1,color2:battleKingdom.color2,units:outcome.armyCount+outcome.volunteers,army:outcome.armyCount,volunteers:outcome.volunteers,power:outcome.attackPower},
       defender:{name:'Bölge Muhafızları',color1:'#765344',color2:'#d5c19b',units:Math.max(4,Math.ceil(outcome.defensePower/9)),power:outcome.defensePower},
       winner:outcome.won?'attacker':'defender',captured:outcome.won,losses:outcome.losses,
       attackerRemaining:Math.max(0,outcome.armyCount-outcome.losses)+outcome.volunteers
     };
     send(ws,{type:'battle_result',battle});
     pushState(ws);
-    if(outcome.won)bcast({type:'ownership',changes:[{id,owner_id:outcome.kingdom.id}]});
+    if(outcome.won)bcast({type:'ownership',changes:[{id,owner_id:battleKingdom.id}]});
     return;
   }
 }
