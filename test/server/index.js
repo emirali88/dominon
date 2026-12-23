@@ -161,6 +161,9 @@ function pushDiplomacy(ws){
 
 // ---- http ----
 const app=express();app.use(require('compression')());app.use(express.json({limit:'10kb'}));
+// Serve Three.js from the locally installed npm package. The battle scene no longer
+// depends on a third-party CDN, so the game still renders 3D when that CDN is blocked.
+app.use('/vendor',express.static(path.join(__dirname,'..','node_modules','three','build'),{maxAge:'1d',immutable:true}));
 app.use(express.static(path.join(__dirname,'..','public'),{maxAge:0,etag:true}));
 app.get('/health',(_req,res)=>{try{db.prepare('SELECT 1 AS ok').get();res.status(200).json({ok:true,uptime:Math.floor(process.uptime()),timestamp:now()});}catch(e){console.error('health check failed',e);res.status(503).json({ok:false});}});
 const cookie=(req,n)=>(req.headers.cookie||'').split(';').map(s=>s.trim().split('=')).find(a=>a[0]===n)?.[1];
